@@ -84,7 +84,7 @@ export function parseCustomValue(value: string): unknown {
   }
 
   // 浮点数
-  if (/^-?\d+\.\d+$/.test(trimmed)) {
+  if (/^-?(\d*\.\d+|\d+(\.\d+)?e[+-]?\d+)$/i.test(trimmed)) {
     const num = parseFloat(trimmed)
     if (Number.isFinite(num)) return num
   }
@@ -292,6 +292,13 @@ export function validateOverrides({
   }
 
   return { errors, warnings }
+}
+
+/** Retain settings that the newly selected model still accepts. */
+export function compatibleParameterOverrides(schema: readonly UnifiedParameterDefinition[], overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const { errors } = validateOverrides({ schema, overrides, allowUnknown: false })
+  const invalid = new Set(errors.map(error => error.parameterName))
+  return Object.fromEntries(Object.entries(overrides).filter(([name]) => !invalid.has(name)))
 }
 
 function shouldEmitValue(def: UnifiedParameterDefinition, value: unknown): boolean {

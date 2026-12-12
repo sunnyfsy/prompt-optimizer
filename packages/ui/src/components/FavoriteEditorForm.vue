@@ -2,7 +2,7 @@
   <div class="favorite-editor-form" :class="{ 'favorite-editor-form--embedded': embedded, 'favorite-editor-form--compact': isCompact }">
     <NScrollbar class="favorite-editor-form__scroll">
       <div class="favorite-editor-form__content">
-        <NSpace vertical :size="isCompact ? 10 : 16">
+        <NSpace vertical :size="isCompact ? 8 : 12">
           <NAlert
             v-if="pendingChangeMessages.length > 0"
             type="info"
@@ -85,7 +85,7 @@
                   </NFormItem>
 
                   <NFormItem :show-feedback="!isCompact"
-                    v-else
+                    v-else-if="formData.functionMode === 'image'"
                     :label="t('favorites.dialog.imageModeLabel')"
                   >
                     <NSelect
@@ -407,6 +407,7 @@ import { useToast } from '../composables/ui/useToast'
 import { useTagSuggestions } from '../composables/ui/useTagSuggestions'
 import type { AppServices } from '../types/services'
 import { getI18nErrorMessage } from '../utils/error'
+import { persistFavoriteExampleImages } from '../utils/favorite-example-images'
 import { buildFavoriteMediaMetadata, parseFavoriteMediaMetadata } from '../utils/favorite-media'
 import { normalizeFavoriteFunctionMode } from '../utils/favorite-mode'
 import {
@@ -449,14 +450,14 @@ interface Props {
   mode?: 'create' | 'save' | 'edit'
   content?: string
   originalContent?: string
-  currentFunctionMode?: 'basic' | 'context' | 'pro' | 'image' | 'arena'
+  currentFunctionMode?: 'basic' | 'context' | 'pro' | 'image' | 'video' | 'arena'
   currentOptimizationMode?: 'system' | 'user'
   prefill?: {
     title?: string
     description?: string
     category?: string
     tags?: string[]
-    functionMode?: 'basic' | 'context' | 'image'
+    functionMode?: 'basic' | 'context' | 'image' | 'video'
     optimizationMode?: 'system' | 'user'
     imageSubMode?: 'text2image' | 'image2image' | 'multiimage'
     metadata?: Record<string, unknown>
@@ -523,7 +524,7 @@ const formData = reactive({
   content: '',
   category: '',
   tags: [] as string[],
-  functionMode: 'basic' as 'basic' | 'context' | 'image',
+  functionMode: 'basic' as 'basic' | 'context' | 'image' | 'video',
   optimizationMode: 'system' as 'system' | 'user' | undefined,
   imageSubMode: undefined as 'text2image' | 'image2image' | 'multiimage' | undefined,
 })
@@ -928,78 +929,14 @@ const buildMediaMetadataForSave = async () => {
   })
 }
 
-const persistSourcesForFavoriteAssets = async (sources: string[]) => {
-  const normalizedSources = dedupeStrings(
-    sources.map((item) => String(item || '').trim()).filter(Boolean),
-  )
-  const preferredStorage = getPreferredStorageService()
-  const assetIds: string[] = []
-  const fallbackSources: string[] = []
-
-  for (const source of normalizedSources) {
-    if (!preferredStorage) {
-      fallbackSources.push(source)
-      continue
-    }
-
-    try {
-      const assetId = await persistImageSourceAsAssetId({
-        source,
-        storageService: preferredStorage,
-        sourceType: 'uploaded',
-      })
-
-      if (assetId) {
-        assetIds.push(assetId)
-      } else {
-        fallbackSources.push(source)
-      }
-    } catch (error) {
-      console.warn('[FavoriteEditorForm] Failed to persist example image source:', error)
-      fallbackSources.push(source)
-    }
-  }
-
-  return {
-    assetIds: dedupeStrings(assetIds),
-    fallbackSources: dedupeStrings(fallbackSources),
-  }
-}
-
-const buildReproducibilityDraftForSave = async () => {
-  const examples: FavoriteReproducibilityExample[] = []
-
-  for (const example of toRaw(reproducibilityExamples.value)) {
-    const exampleImages = await persistSourcesForFavoriteAssets(example.images || [])
-    const inputImages = await persistSourcesForFavoriteAssets(example.inputImages || [])
-
-    examples.push({
-      ...example,
-      messages: example.messages?.map((message) => ({ ...message })) || [],
-      parameters: { ...example.parameters },
-      outputText: example.outputText,
-      images: exampleImages.fallbackSources,
-      imageAssetIds: dedupeStrings([
-        ...(example.imageAssetIds || []),
-        ...exampleImages.assetIds,
-      ]),
-      inputImages: inputImages.fallbackSources,
-      inputImageAssetIds: dedupeStrings([
-        ...(example.inputImageAssetIds || []),
-        ...inputImages.assetIds,
-      ]),
-      metadata: example.metadata ? { ...example.metadata } : undefined,
-    })
-  }
-
-  return {
-    variables: toRaw(reproducibilityVariables.value).map((variable) => ({
-      ...variable,
-      options: [...variable.options],
-    })),
-    examples,
-  }
-}
+const buildReproducibilityDraftForSave = () => persistFavoriteExampleImages(
+  {
+    examples: toRaw(reproducibilityExamples.value),
+    variables: toRaw(reproducibilityVariables.value),
+  },
+  services?.value?.favoriteImageStorageService,
+  services?.value?.imageStorageService,
+)
 
 const handleBeforeImageUpload = async (options: { file: UploadFileInfo }) => {
   const raw = (options.file as unknown as { file?: Blob | null }).file
@@ -1074,6 +1011,7 @@ const functionModeOptions = computed(() => [
   { label: t('favorites.dialog.functionModes.basic'), value: 'basic' },
   { label: t('favorites.dialog.functionModes.context'), value: 'context' },
   { label: t('favorites.dialog.functionModes.image'), value: 'image' },
+  { label: t('nav.videoMode'), value: 'video' },
 ])
 
 const optimizationModeOptions = computed(() => {
@@ -1101,14 +1039,14 @@ const imageSubModeOptions = computed(() => [
   { label: t('imageMode.multiimage'), value: 'multiimage' },
 ])
 
-const handleFunctionModeChange = (mode: 'basic' | 'context' | 'image') => {
+const handleFunctionModeChange = (mode: 'basic' | 'context' | 'image' | 'video') => {
   formData.functionMode = mode
 
   if (mode === 'basic' || mode === 'context') {
     formData.optimizationMode = formData.optimizationMode || 'system'
     formData.imageSubMode = undefined
   } else {
-    formData.imageSubMode = formData.imageSubMode || 'text2image'
+    formData.imageSubMode = mode === 'image' ? formData.imageSubMode || 'text2image' : undefined
     formData.optimizationMode = undefined
   }
 }
@@ -1420,7 +1358,9 @@ watch(() => [
     ? normalizeFavoriteFunctionMode(prefill.functionMode)
     : null
 
-  if (prefillFunctionMode === 'image') {
+  if (prefillFunctionMode === 'video' || (!prefillFunctionMode && props.currentFunctionMode === 'video')) {
+    handleFunctionModeChange('video')
+  } else if (prefillFunctionMode === 'image') {
     formData.functionMode = 'image'
     formData.imageSubMode =
       prefill?.imageSubMode === 'image2image'
@@ -1487,47 +1427,32 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-.favorite-editor-form__scroll {
+.favorite-editor-form :deep(.favorite-editor-form__scroll) {
   min-height: 0;
   flex: 1;
 }
 
 .favorite-editor-form__content {
-  padding: 18px;
+  padding: var(--ui-space-4);
 }
 
 .favorite-editor-form--embedded .favorite-editor-form__content {
-  padding: 18px 18px 96px;
-}
-
-.favorite-editor-form :deep(.n-card) {
-  overflow: hidden;
-  border-color: color-mix(in srgb, var(--n-border-color) 76%, transparent);
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.favorite-editor-form :deep(.n-card-header) {
-  min-height: 44px;
-  padding: 12px 16px 8px;
-}
-
-.favorite-editor-form :deep(.n-card__content) {
-  padding: 14px 16px 16px;
+  padding: var(--ui-space-4) var(--ui-space-4) 96px;
 }
 
 .favorite-editor-form :deep(.n-form-item-label) {
-  font-size: 12px;
-  color: var(--n-text-color-2);
+  font-size: var(--ui-text-sm);
+  font-weight: 500;
+  color: var(--ui-text-2);
 }
 
 .favorite-editor-form :deep(.n-input),
 .favorite-editor-form :deep(.n-base-selection) {
-  border-radius: 7px;
+  border-radius: var(--ui-radius-sm);
 }
 
 .favorite-editor-form__pending-summary {
-  border-radius: 8px;
+  border-radius: var(--ui-radius-md);
 }
 
 .favorite-editor-form__tag-field {
@@ -1535,44 +1460,69 @@ onBeforeUnmount(() => {
 }
 
 .favorite-editor-form__tag-list {
-  margin-bottom: 8px;
+  margin-bottom: var(--ui-space-2);
 }
 
 .favorite-editor-form__upload-compact {
   display: flex;
   min-width: 0;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--ui-space-3);
   align-items: center;
   justify-content: space-between;
-  padding: 10px 12px;
-  border: 1px dashed var(--n-border-color);
-  border-radius: 8px;
-  background: var(--n-color-embedded);
+  padding: var(--ui-space-3);
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
 }
 
 .favorite-editor-form__upload-copy {
   display: flex;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 14rem;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--ui-space-1);
+  overflow-wrap: anywhere;
 }
 
-.favorite-editor-form__upload-copy :deep(.n-text) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.favorite-editor-form__upload-copy > :first-child {
+  color: var(--ui-text-1);
+  font-weight: 600;
+}
+
+.favorite-editor-form__upload-copy > :last-child {
+  color: var(--ui-text-2);
+  font-size: var(--ui-text-xs);
+}
+
+.favorite-editor-form__upload-compact :deep(.n-upload) {
+  width: auto;
+}
+
+.favorite-editor-form__upload-compact:focus-within {
+  border-color: var(--ui-accent);
 }
 
 .favorite-editor-form__media-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 12px;
+  gap: var(--ui-space-3);
 }
 
 .favorite-editor-form__media-card {
   overflow: hidden;
+  border-color: var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+}
+
+.favorite-editor-form__media-card > :deep(.n-card-content) {
+  padding: 0;
+}
+
+.favorite-editor-form__media-card > :deep(.n-card__footer) {
+  padding: var(--ui-space-2);
+  border-color: var(--ui-divider);
 }
 
 .favorite-editor-form__media-image {
@@ -1587,9 +1537,9 @@ onBeforeUnmount(() => {
 
 .favorite-editor-form__actions {
   flex: 0 0 auto;
-  border-top: 1px solid var(--n-divider-color);
-  background: var(--n-card-color);
-  padding: 16px 20px;
+  border-top: 1px solid var(--ui-divider);
+  background: var(--ui-surface);
+  padding: var(--ui-space-3) var(--ui-space-4);
 }
 
 .favorite-editor-form__actions--embedded {
@@ -1600,11 +1550,11 @@ onBeforeUnmount(() => {
 
 @media (max-width: 767px) {
   .favorite-editor-form__content {
-    padding: 16px;
+    padding: var(--ui-space-4);
   }
 
   .favorite-editor-form--embedded .favorite-editor-form__content {
-    padding: 16px 16px 88px;
+    padding: var(--ui-space-4) var(--ui-space-4) 88px;
   }
 
   .favorite-editor-form__media-grid {
@@ -1616,7 +1566,7 @@ onBeforeUnmount(() => {
   }
 
   .favorite-editor-form__actions {
-    padding: 14px 16px;
+    padding: 14px var(--ui-space-4);
   }
 }
 
@@ -1625,20 +1575,20 @@ onBeforeUnmount(() => {
   padding: 10px;
 }
 .favorite-editor-form--compact .favorite-editor-form__actions {
-  padding: 8px 10px;
+  padding: var(--ui-space-2) 10px;
 }
 .favorite-editor-form--compact :deep(.favorite-surface-section > .n-card-header) {
   min-height: 0;
-  padding: 8px 10px;
-  font-size: 13px;
+  padding: var(--ui-space-2) 10px;
+  font-size: var(--ui-text-sm);
 }
-.favorite-editor-form--compact :deep(.n-card-content) {
+.favorite-editor-form--compact :deep(.favorite-surface-section:not(.favorite-surface-section--flush) > .n-card-content) {
   padding: 10px;
 }
 .favorite-editor-form--compact :deep(.n-form-item) {
   --n-blank-height: 34px;
 }
 .favorite-editor-form--compact .favorite-editor-form__media-grid {
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 </style>

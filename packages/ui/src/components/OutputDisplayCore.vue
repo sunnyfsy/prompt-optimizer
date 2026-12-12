@@ -2,21 +2,15 @@
   <NCard
     :bordered="false"
     class="output-display-core h-full"
-    :style="{
-      '--output-toolbar-text': themeVars.textColor2,
-      '--output-toolbar-active': themeVars.textColor1,
-      '--output-toolbar-soft': themeVars.hoverColor,
-      '--output-toolbar-paper': themeVars.cardColor,
-      '--output-toolbar-focus': themeVars.primaryColor,
-    }"
     :class="{ 'output-display--flow': fitContent }"
     content-class="output-display-content"
     content-style="padding: 0; height: 100%; max-height: 100%; display: flex; flex-direction: column; overflow: hidden;"
     :data-testid="testId"
   >
-    <NFlex class="output-display-stack" vertical style="height: 100%; min-height: 0; overflow: hidden;">
+    <NFlex class="output-display-stack" vertical>
+      <div v-if="isStreaming || loading" class="ui-stream-bar output-streaming-bar" aria-hidden="true" />
       <!-- 统一顶层工具栏 -->
-      <NFlex ref="toolbarRef" v-if="hasToolbar && (!fitContent || hasContent || hasReasoning)" class="output-display-toolbar" justify="space-between" align="center" :size="[12, 6]" style="flex: 0 0 auto;">
+      <NFlex ref="toolbarRef" v-if="showToolbar && hasToolbar && (!fitContent || hasContent || hasReasoning)" class="output-display-toolbar" :class="{ 'output-display-toolbar--narrow': foldViewControls }" justify="space-between" align="center" :wrap="true" :size="foldViewControls ? [4, 4] : [8, 6]">
         <!-- 左侧：视图控制按钮组 -->
         <NDropdown v-if="foldViewControls" trigger="click" :options="[
           { key: 'render', label: t('common.preview') },
@@ -25,11 +19,11 @@
         ]" @select="selectCompactView">
           <NButton quaternary size="small" data-testid="output-view-menu" class="output-view-menu">
             {{ t(internalViewMode === 'render' ? 'common.preview' : internalViewMode === 'diff' ? 'common.compare' : 'common.source') }}
-            <NIcon size="14" style="margin-left: 6px"><ChevronDown /></NIcon>
+            <NIcon size="12" style="margin-left: 3px"><ChevronDown /></NIcon>
           </NButton>
         </NDropdown>
-        <NButtonGroup v-else class="output-view-modes">
-          <NButton 
+        <div v-else class="output-view-modes">
+          <NButton
             @click="internalViewMode = 'render'"
             data-testid="output-view-preview"
             :aria-pressed="internalViewMode === 'render'"
@@ -38,7 +32,7 @@
           >
             {{ t('common.preview') }}
           </NButton>
-          <NButton 
+          <NButton
             @click="internalViewMode = 'source'"
             :data-testid="testId ? `${testId}-view-source` : 'output-view-source'"
             :aria-pressed="internalViewMode === 'source'"
@@ -47,7 +41,7 @@
           >
             {{ t('common.source') }}
           </NButton>
-          <NButton 
+          <NButton
             v-if="isActionEnabled('diff') && originalContent"
             @click="internalViewMode = 'diff'"
             :aria-pressed="internalViewMode === 'diff'"
@@ -56,10 +50,10 @@
           >
             {{ t('common.compare') }}
           </NButton>
-        </NButtonGroup>
+        </div>
         
         <!-- 右侧：操作按钮 -->
-        <NFlex align="center" :size="4" class="output-toolbar-actions">
+        <NFlex align="center" :wrap="true" :size="foldViewControls ? 2 : 4" class="output-toolbar-actions">
           <slot name="toolbar-right-extra"></slot>
           <NDropdown v-if="foldActionControls && (isActionEnabled('copy') || isActionEnabled('favorite'))" trigger="click"
             :options="compactActionOptions" @select="handleCompactAction">
@@ -133,9 +127,20 @@
           <NButton
             v-if="enableStop !== false && liveDocument && documentPhase === 'streaming'"
             size="small"
+            quaternary
+            circle
+            class="output-stop-button"
+            :title="t('common.outputStop')"
+            :aria-label="t('common.outputStop')"
             data-testid="output-stop"
             @click="liveDocument.interrupt()"
-          >{{ t('common.outputStop') }}</NButton>
+          >
+            <template #icon>
+              <NIcon :size="12">
+                <Square fill="currentColor" />
+              </NIcon>
+            </template>
+          </NButton>
           <NButton
             v-if="isActionEnabled('fullscreen')"
             :aria-label="t('common.expand')"
@@ -154,18 +159,20 @@
       </NFlex>
 
       <!-- 推理内容区域 -->
-      <NFlex v-if="shouldShowReasoning" style="flex: 0 0 auto;">
-        <NCollapse v-model:expanded-names="reasoningExpandedNames" style="width: 100%;">
+      <NFlex v-if="shouldShowReasoning" class="output-reasoning-section" :class="{ 'output-reasoning-section--streaming': isReasoningStreaming }" style="flex: 0 0 auto;">
+        <NCollapse v-model:expanded-names="reasoningExpandedNames" class="output-reasoning-collapse" style="width: 100%;">
           <NCollapseItem name="reasoning">
             <template #header>
               <NFlex justify="space-between" align="center" style="width: 100%;">
-                <NText class="text-sm font-medium">
+                <NText class="output-reasoning-title">
                   {{ t('common.reasoning') }}
                 </NText>
-                <NFlex v-if="isReasoningStreaming" align="center" :size="4">
-                  <NSpin :size="12" />
-                  <NText class="text-xs">{{ t('common.generating') }}</NText>
-                </NFlex>
+                <span
+                  v-if="isReasoningStreaming"
+                  class="ui-live-dot"
+                  role="status"
+                  :aria-label="t('common.generating')"
+                />
               </NFlex>
             </template>
             
@@ -186,8 +193,8 @@
                 wrap-lines
                 class="prose-sm max-w-none px-3 py-2"
               />
-              <NSpace v-else-if="isStreaming" class="text-gray-500 text-sm italic px-3 py-2">
-                <NText>{{ t('common.generatingReasoning') }}</NText>
+              <NSpace v-else-if="isStreaming" class="text-sm italic px-3 py-2">
+                <NText depth="3">{{ t('common.generatingReasoning') }}</NText>
               </NSpace>
             </NScrollbar>
           </NCollapseItem>
@@ -275,31 +282,53 @@
             :streaming="isStreaming"
             style="flex: 1; min-height: 0; overflow: auto;"
           />
-          <NEmpty
+          <StudioEmptyState
             v-else-if="!loading && !isStreaming"
+            :icon="Sparkles"
             :description="placeholder || t('common.noContent')"
-            class="flex items-center justify-center"
-            style="height: 100%;"
+            compact
           />
           <NText  v-else class="ml-2">{{ placeholder || t('common.loading') }}</NText>
         </NFlex>
       </NFlex>
-  
+
+      <div
+        v-if="showTokenUsageFooter"
+        class="output-display-token-footer"
+        :data-testid="testId ? `${testId}-token-usage` : 'output-token-usage'"
+      >
+        <ThemedTooltip placement="top-end" :show-arrow="false" padding="8px 10px">
+          <span class="output-token-usage-pill" tabindex="0" :aria-label="tokenUsageAriaLabel">
+            {{ tokenUsageSummary }}
+          </span>
+          <template #content>
+            <div class="output-token-usage-tooltip">
+              <div v-for="item in tokenUsageDetailItems" :key="item.key" class="output-token-usage-row">
+                <span class="output-token-usage-label">{{ item.label }}</span>
+                <span class="output-token-usage-value">{{ item.value }}</span>
+              </div>
+            </div>
+          </template>
+        </ThemedTooltip>
+      </div>
+
     </NFlex>
   </NCard>
 </template>
 
 <script setup lang="ts">
-import { Ellipsis as UiEllipsis, Maximize2 as UiMaximize2, ChevronDown, Copy, Star } from '@lucide/vue'
+import { Ellipsis as UiEllipsis, Maximize2 as UiMaximize2, ChevronDown, Copy, Sparkles, Square, Star } from '@lucide/vue'
 import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount, inject, h, type Ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
 
 import { useI18n } from 'vue-i18n'
 import {
-  NCard, NButton, NButtonGroup, NIcon, NCollapse, NCollapseItem,
-  NInput, NEmpty, NSpin, NScrollbar, NFlex, NText, NSpace, NDropdown,
-  useThemeVars, type DropdownOption
+  NCard, NButton, NIcon, NCollapse, NCollapseItem,
+  NInput, NScrollbar, NFlex, NText, NSpace, NDropdown,
+  type DropdownOption
 } from 'naive-ui'
+import StudioEmptyState from './common/StudioEmptyState.vue'
+import ThemedTooltip from './common/ThemedTooltip.vue'
 import { useToast } from '../composables/ui/useToast'
 import { useClipboard } from '../composables/ui/useClipboard'
 import MarkdownRenderer from './MarkdownRenderer.vue'
@@ -308,7 +337,8 @@ import OutputSourceView from './OutputSourceView.vue'
 import { getOutputDocument, type OutputRecord, type OutputPhase } from '../utils/output-document'
 import { extractHtmlCandidate } from '../utils/html-preview'
 import TextDiffUI from './TextDiff.vue'
-import type { CompareResult, ICompareService } from '@prompt-optimizer/core'
+import type { CompareResult, ICompareService, LLMTokenUsage } from '@prompt-optimizer/core'
+import { resolveDisplayTotalTokens, sanitizeTokenUsage } from '../utils/token-usage'
 import { VariableAwareInput } from './variable-extraction'
 import { useTemporaryVariables } from '../composables/variable/useTemporaryVariables'
 import { useVariableAwareInputBridge } from '../composables/variable/useVariableAwareInputBridge'
@@ -332,7 +362,6 @@ import { openExternalUrl } from '../utils/open-external-url'
 type ActionName = 'fullscreen' | 'diff' | 'copy' | 'edit' | 'reasoning' | 'favorite'
 
 const { t } = useI18n()
-const themeVars = useThemeVars()
 const { copyText } = useClipboard()
 
 const message = useToast()
@@ -345,6 +374,7 @@ const services = inject<Ref<AppServices | null>>('services') ?? ref<AppServices 
 // 组件 Props
 interface Props {
   fitContent?: boolean
+  showToolbar?: boolean
   initialViewMode?: 'render' | 'source' | 'diff'
   previewSuspended?: boolean
   expandPreview?: boolean
@@ -372,12 +402,14 @@ interface Props {
   loading?: boolean
   enableStop?: boolean
   streaming?: boolean
+  tokenUsage?: LLMTokenUsage | null
   
   // 服务
   compareService?: ICompareService
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  showToolbar: true,
   enableStop: true,
   content: '',
   originalContent: '',
@@ -388,15 +420,18 @@ const props = withDefaults(defineProps<Props>(), {
   reasoningMode: 'auto',
   enabledActions: () => ['fullscreen', 'diff', 'copy', 'edit', 'reasoning', 'favorite'],
   height: '100%',
-  placeholder: ''
+  placeholder: '',
+  tokenUsage: null
 })
 
 const testId = computed(() => props.testId || undefined)
 const toolbarRef = ref<HTMLElement>()
 const { width: toolbarWidth } = useElementSize(toolbarRef)
-// The same output can fill a phone or occupy one comparison column.
-// Keep desktop controls unchanged; only flow/mobile rendering uses these budgets.
-const foldViewControls = computed(() => props.fitContent && toolbarWidth.value < 320)
+// The same output can fill a phone or occupy one narrow comparison column.
+// Keep desktop copy/action buttons directly accessible; only flow/mobile mode folds actions into a menu.
+const foldViewControls = computed(() =>
+  props.fitContent ? toolbarWidth.value < 320 : toolbarWidth.value > 0 && toolbarWidth.value < 235
+)
 const foldActionControls = computed(() => props.fitContent && toolbarWidth.value < 400)
 
 // 事件定义
@@ -503,6 +538,69 @@ const displayReasoning = computed(() => (props.reasoning || '').trim())
 const htmlCandidate = computed(() => extractHtmlCandidate(props.content || ''))
 const allowHtmlPreviews = computed(() => !isStreaming.value && !props.loading &&
   (!documentPhase.value || documentPhase.value === 'complete'))
+
+const normalizedTokenUsage = computed(() => sanitizeTokenUsage(props.tokenUsage))
+
+const tokenUsageDetailItems = computed(() => {
+  const usage = normalizedTokenUsage.value
+  if (!usage) return []
+
+  const items: Array<{ key: string; label: string; value: string }> = []
+  const formatCount = (value: number) => value.toLocaleString()
+
+  if (usage.inputTokens !== null) {
+    items.push({ key: 'input', label: t('test.tokenUsage.input'), value: formatCount(usage.inputTokens) })
+  }
+
+  const onlyCachedReported =
+    usage.inputTokens === null && usage.outputTokens === null && usage.totalTokens === null
+  if (usage.cachedInputTokens !== null && (usage.cachedInputTokens > 0 || onlyCachedReported)) {
+    items.push({ key: 'cached', label: t('test.tokenUsage.cached'), value: formatCount(usage.cachedInputTokens) })
+  }
+
+  if (usage.outputTokens !== null) {
+    items.push({ key: 'output', label: t('test.tokenUsage.output'), value: formatCount(usage.outputTokens) })
+  }
+
+  if (usage.totalTokens !== null) {
+    items.push({ key: 'total', label: t('test.tokenUsage.total'), value: formatCount(usage.totalTokens) })
+  }
+
+  return items
+})
+
+const tokenUsageSummary = computed(() => {
+  const usage = normalizedTokenUsage.value
+  if (!usage) return ''
+
+  const formatCount = (value: number) => value.toLocaleString()
+  const displayTotal = resolveDisplayTotalTokens(usage)
+  if (displayTotal !== null) {
+    return t('test.tokenUsage.summary', { count: formatCount(displayTotal) })
+  }
+
+  if (usage.inputTokens !== null) {
+    return `${t('test.tokenUsage.input')}: ${formatCount(usage.inputTokens)}`
+  }
+  if (usage.outputTokens !== null) {
+    return `${t('test.tokenUsage.output')}: ${formatCount(usage.outputTokens)}`
+  }
+  if (usage.cachedInputTokens !== null) {
+    return `${t('test.tokenUsage.cached')}: ${formatCount(usage.cachedInputTokens)}`
+  }
+  return ''
+})
+
+const showTokenUsageFooter = computed(() =>
+  !isStreaming.value &&
+  !props.loading &&
+  (!documentPhase.value || documentPhase.value === 'complete') &&
+  Boolean(tokenUsageSummary.value)
+)
+
+const tokenUsageAriaLabel = computed(() =>
+  tokenUsageDetailItems.value.map((item) => `${item.label}: ${item.value}`).join(', ') || tokenUsageSummary.value
+)
 const copyActionWorkspacePath = computed(() => routerInstance.currentRoute.value.path || '/')
 const activeCopyActionId = ref<CopyOpenActionId>(
   readCopyOpenActionFromSession(copyActionWorkspacePath.value),
@@ -802,6 +900,124 @@ defineExpose({ resetReasoningState, forceRefreshContent, forceExitEditing, getVi
 </script>
 
 <style scoped>
+.output-display-core.n-card {
+  box-shadow: none;
+}
+
+.output-display-stack {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0 !important;
+}
+
+.output-streaming-bar {
+  margin: 0;
+}
+
+.output-stop-button {
+  flex-shrink: 0;
+  color: var(--ui-text-2);
+}
+
+.output-stop-button:hover,
+.output-stop-button:focus-visible {
+  color: var(--ui-error);
+  background: var(--ui-error-soft);
+}
+
+.output-reasoning-section--streaming {
+  border-bottom-color: var(--ui-accent-border);
+}
+
+.output-display-toolbar {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-divider);
+}
+
+.output-display-toolbar--narrow {
+  padding: 4px 6px;
+}
+
+.output-display-toolbar--narrow .output-view-menu {
+  padding: 0 5px;
+  height: 24px;
+  font-size: var(--ui-text-xs);
+  flex-shrink: 0;
+}
+
+.output-display-toolbar--narrow .output-toolbar-actions > :deep(.n-button),
+.output-display-toolbar--narrow .output-toolbar-actions :deep(.output-evaluation-entry > .n-button) {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+}
+
+.output-display-toolbar--narrow .output-copy-split-button {
+  height: 24px;
+}
+
+.output-display-toolbar--narrow .output-copy-split-button :deep(.n-button.output-copy-split-primary) {
+  height: 24px;
+  width: 24px;
+  min-width: 24px;
+  padding: 0 4px;
+}
+
+.output-display-toolbar--narrow .output-copy-split-button :deep(.n-button.output-copy-split-menu) {
+  height: 24px;
+  width: 18px;
+  min-width: 18px;
+  padding: 0 2px;
+}
+
+.output-reasoning-section {
+  background: var(--ui-surface-subtle);
+  border-bottom: 1px solid var(--ui-divider);
+  padding: 4px 10px;
+}
+
+.output-reasoning-collapse :deep(.n-collapse-item__header) {
+  padding: 4px 2px;
+  font-size: var(--ui-text-xs);
+}
+
+.output-reasoning-collapse :deep(.n-collapse-item__content-inner) {
+  padding-top: 6px;
+}
+
+.output-reasoning-title {
+  font-size: var(--ui-text-xs);
+  font-weight: 600;
+  color: var(--ui-text-2);
+  letter-spacing: 0.01em;
+}
+
+.output-view-modes {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--ui-surface-muted);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+}
+
+.output-view-modes :deep(.n-button) {
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-2);
+}
+
+.output-view-modes :deep(.n-button[aria-pressed="true"]) {
+  background: var(--ui-surface);
+  color: var(--ui-text-1);
+  font-weight: 600;
+  box-shadow: var(--ui-shadow-control);
+}
+
 .output-copy-menu-icon { display: none; }
 .output-source-text {
   margin: 0;
@@ -836,40 +1052,22 @@ defineExpose({ resetReasoningState, forceRefreshContent, forceExitEditing, getVi
 
 /* Desktop controls share a 28px row; compact layouts retain their touch targets. */
 @media (min-width: 1024px) {
-  .output-view-modes {
-    flex-shrink: 0;
-    align-items: center;
-    gap: 2px;
-    padding: 2px;
-    border-radius: 6px;
-    background: var(--output-toolbar-soft);
-  }
-
   .output-view-modes :deep(.n-button) {
     height: 24px;
     padding: 0 8px;
-    margin: 0 !important;
-    border-radius: 4px !important;
-    font-size: 12px;
-    color: var(--output-toolbar-text);
+    font-size: var(--ui-text-xs);
   }
 
-  .output-view-modes :deep(.n-button[aria-pressed="true"]) {
-    color: var(--output-toolbar-active);
-    background: var(--output-toolbar-paper);
-    font-weight: 600;
-  }
-
-  .output-toolbar-actions > :deep(.n-button:not([data-testid="output-stop"])) {
+  .output-toolbar-actions > :deep(.n-button) {
     width: 28px;
     height: 28px;
     padding: 0;
-    border-radius: 6px;
+    border-radius: var(--ui-radius-sm);
   }
 }
 
 .output-display-toolbar :deep(.n-button:focus-visible) {
-  outline: 2px solid var(--output-toolbar-focus);
+  outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
 
@@ -881,12 +1079,7 @@ defineExpose({ resetReasoningState, forceRefreshContent, forceExitEditing, getVi
   overflow: visible;
   color: inherit;
   border: 0;
-  border-radius: 6px;
-  background: transparent;
-}
-
-.output-copy-split-button:not(.is-disabled):hover {
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: var(--ui-radius-sm);
 }
 
 .output-copy-split-button.is-disabled {
@@ -896,9 +1089,7 @@ defineExpose({ resetReasoningState, forceRefreshContent, forceExitEditing, getVi
 .output-copy-split-button :deep(.n-button.output-copy-split-primary),
 .output-copy-split-button :deep(.n-button.output-copy-split-menu) {
   height: 28px;
-  border: 0 !important;
-  border-radius: 4px !important;
-  background: transparent !important;
+  border-radius: var(--ui-radius-xs);
 }
 
 .output-copy-split-button :deep(.n-button.output-copy-split-primary) {
@@ -921,10 +1112,55 @@ defineExpose({ resetReasoningState, forceRefreshContent, forceExitEditing, getVi
   top: 6px;
   bottom: 6px;
   width: 1px;
-  background: color-mix(in srgb, currentColor 18%, transparent);
+  background: var(--ui-border-strong);
 }
 
-.output-copy-split-button:not(.is-disabled) :deep(.n-button:hover) {
-  background: color-mix(in srgb, currentColor 8%, transparent) !important;
+.output-display-token-footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 2px 10px 4px;
+  line-height: 1.2;
+}
+
+.output-token-usage-pill {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-2);
+  opacity: 0.72;
+  cursor: default;
+  user-select: none;
+  white-space: nowrap;
+  transition: opacity 0.15s ease;
+}
+
+.output-token-usage-pill:hover,
+.output-token-usage-pill:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+.output-token-usage-tooltip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 116px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.output-token-usage-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.output-token-usage-label {
+  opacity: 0.8;
+}
+
+.output-token-usage-value {
+  font-weight: 500;
 }
 </style>

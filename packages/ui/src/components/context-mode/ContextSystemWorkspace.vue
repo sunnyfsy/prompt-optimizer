@@ -1,22 +1,22 @@
 <template>
     <div :class="{ 'compact-two-region': isCompact }" class="context-system-workspace" data-testid="workspace" data-mode="pro-multi">
-        <div class="workspace-page-tools">
-            <Teleport defer to="#compact-workspace-tools" :disabled="!isCompact"><WorkspaceUtilityMenu :compact="isCompact"
-                :disabled="displayAdapter.displayedIsOptimizing.value || isIterating || isAnyVariantRunning"
-                :source="resolveSourceAssetRef(proMultiSession.origin, proMultiSession.assetBinding)"
-                test-id="pro-multi-workspace-utility-menu"
-                @clear="handleClearContent"
-            /></Teleport>
-        </div>
-        <div
-            ref="splitRootRef"
-            class="context-system-split compact-workspace-pane"
-            :style="{ gridTemplateColumns: isCompact ? 'minmax(0, 1fr)' : `${mainSplitLeftPct}% 12px 1fr` }"
+        <WorkspaceSplitShell
+            ref="splitShellRef"
+            :compact="isCompact"
+            :mobile-region="mobileRegion"
+            :left-pct="proMultiSession.layout.mainSplitLeftPct"
+            split-class="context-system-split"
+            @update:left-pct="proMultiSession.setMainSplitLeftPct($event)"
         >
-            <!-- 左侧：优化区域 -->
-            <div v-show="!isCompact || mobileRegion === 'optimize'" :class="{ 'compact-optimize-region': isCompact }" class="split-pane" style="min-width: 0; height: 100%; overflow: hidden;">
+            <template #left>
                 <OptimizeWorkspaceLayout ref="optimizeLayoutRef" :compact="isCompact" @scroll="rememberOptimizeScroll">
     <template #original>
+                    <QuickModelSetupCard
+                        v-if="isCompact && showQuickModelSetup"
+                        compact
+                        @configured="handleQuickModelConfigured"
+                        @open-model-manager="handleOpenModelManager"
+                    />
                     <!-- 会话管理器 (系统模式专属，也是消息输入界面) -->
                     <TestSourceLinkedCard class="compact-original-card"
                         :style="{ flexShrink: 0, overflow: 'auto' }"
@@ -54,12 +54,10 @@
                             @variable-extracted="handleVariableExtracted"
                             @add-missing-variable="handleAddMissingVariable"
                         />
-                    </TestSourceLinkedCard>
-
-                    <!-- 优化控制区 -->
-                    <NCard class="multi-optimize-controls" :style="{ flexShrink: 0 }" size="small">
-                        <OptimizationControls :compact="isCompact">
-                            <template #model><TextModelSelector parameters
+                        <footer class="multi-optimize-controls">
+                            <OptimizationControls :compact="isCompact">
+                                <template #model>
+                                    <TextModelSelector parameters
                                         v-model="selectedOptimizeModelKeyModel"
                                         :options="modelSelection.textModelOptions.value"
                                         :placeholder="t('model.select.placeholder')"
@@ -67,8 +65,10 @@
                                         :disabled="conversationOptimization.isOptimizing.value"
                                         @focus="modelSelection.refreshTextModels"
                                         @config="handleOpenModelManager"
-                                    /></template>
-                            <template #template><SelectWithConfig
+                                    />
+                                </template>
+                                <template #template>
+                                    <SelectWithConfig
                                         v-model="selectedTemplateIdModel"
                                         :options="templateSelection.templateOptions.value"
                                         :getPrimary="OptionAccessors.getPrimary"
@@ -82,19 +82,23 @@
                                         :show-empty-config-c-t-a="true"
                                         @focus="templateSelection.refreshOptimizeTemplates"
                                         @config="handleOpenTemplateManager"
-                                    /></template>
-                            <template #actions><NButton
-                                type="primary"
-                                :loading="displayAdapter.displayedIsOptimizing.value"
-                                :disabled="displayAdapter.displayedIsOptimizing.value || !selectedMessageId"
-                                @click="handleOptimizeClick"
-                                data-testid="pro-multi-optimize-button"
-                                :aria-label="isCompact ? t('promptOptimizer.optimize') : undefined"
-                            >
-                                {{ displayAdapter.displayedIsOptimizing.value && !isCompact ? $t('common.loading') : $t('promptOptimizer.optimize') }}
-                            </NButton></template>
-                        </OptimizationControls>
-                    </NCard>
+                                    />
+                                </template>
+                                <template #actions>
+                                    <NButton
+                                        type="primary"
+                                        :loading="displayAdapter.displayedIsOptimizing.value"
+                                        :disabled="displayAdapter.displayedIsOptimizing.value || !selectedMessageId"
+                                        @click="handleOptimizeClick"
+                                        data-testid="pro-multi-optimize-button"
+                                        :aria-label="isCompact ? t('promptOptimizer.optimize') : undefined"
+                                    >
+                                        {{ displayAdapter.displayedIsOptimizing.value && !isCompact ? $t('common.loading') : $t('promptOptimizer.optimize') }}
+                                    </NButton>
+                                </template>
+                            </OptimizationControls>
+                        </footer>
+                    </TestSourceLinkedCard>
 
                     <!-- 优化结果面板 -->
                     </template>
@@ -139,32 +143,26 @@
                              />
                         </template>
                         <template v-else>
-                            <NEmpty
+                            <StudioEmptyState
                                 data-testid="pro-multi-empty-select-message"
+                                :icon="MessageSquareText"
                                 :description="t('contextMode.system.selectMessageHint')"
-                                size="large"
                             />
                         </template>
                     </TestSourceLinkedCard></template>
   </OptimizeWorkspaceLayout>
-            </div>
-
-            <div v-if="!isCompact"
-                class="split-divider"
-                role="separator"
-                tabindex="0"
-                :aria-valuemin="25"
-                :aria-valuemax="50"
-                :aria-valuenow="mainSplitLeftPct"
-                @pointerdown="onSplitPointerDown"
-                @keydown="onSplitKeydown"
-            />
-
-            <!-- 右侧：测试区域（变量共享 + 多列 variants） -->
-            <div v-show="!isCompact || mobileRegion === 'test'" :class="{ 'compact-test-region': isCompact }" ref="testPaneRef" class="split-pane" style="min-width: 0; height: 100%; overflow: hidden;">
+            </template>
+            <template #right>
                 <VariantTestWorkspaceLayout ref="testLayoutRef" :compact="isCompact" v-model:config-expanded="testConfigExpanded"
     :variants="mobileVariants" @run-all="runAllVariants"
     @scroll="rememberTestScroll">
+    <template v-if="!isCompact && showQuickModelSetup" #banner>
+      <QuickModelSetupCard
+        docked
+        @configured="handleQuickModelConfigured"
+        @open-model-manager="handleOpenModelManager"
+      />
+    </template>
     <template #input><ConversationTestPanel :compact="isCompact"
                         ref="testAreaPanelRef"
                         mode="variables-only"
@@ -183,6 +181,18 @@
       :compact="isCompact" :running="isAnyVariantRunning" :can-use-four-columns="canUseFourColumns"
       run-test-id="pro-multi-test-run-all"
       @run="runAllVariants">
+      <template #actions>
+        <SaveTestResultExamplesBatchButton
+          sub-mode-key="pro-multi"
+          :content="displayAdapter.displayedOptimizedPrompt.value || conversationOptimization.optimizedPrompt.value || ''"
+          :original-content="conversationOptimization.selectedMessage.value?.originalContent || conversationOptimization.selectedMessage.value?.content || ''"
+          function-mode="context"
+          optimization-mode="system"
+          :variant-ids="saveExampleReadyVariantIds"
+          :disabled="isAnyVariantRunning"
+          test-id="save-test-examples-batch-pro-multi"
+        />
+      </template>
       <template #comparison>
         <CompareRoleSummary :entries="compareRoleConfig.entries.value"
           :warning="compareToolbarStatus?.label" :disabled="isAnyVariantRunning" @click="openCompareRoleConfig" />
@@ -223,25 +233,20 @@
             </template>
           </FocusAnalyzeButton>
         </template>
-        <CompareHelpButton v-if="!isCompact && (activeVariantIds.length >= 2)" />
+      </template>
+      <template #utility>
+        <WorkspaceUtilityMenu docked :compact="isCompact"
+          :disabled="displayAdapter.displayedIsOptimizing.value || isIterating || isAnyVariantRunning"
+          :source="resolveSourceAssetRef(proMultiSession.origin, proMultiSession.assetBinding)"
+          test-id="pro-multi-workspace-utility-menu"
+          @clear="handleClearContent"
+        />
       </template>
     </TestWorkspaceToolbar></template>
-    <template #variant-controls><NCard class="test-variant-controls" size="small" :style="{ flexShrink: 0 }" :content-style="isCompact ? undefined : { padding: '12px' }">
+    <template #variant-controls><NCard v-if="isCompact" class="test-variant-controls" size="small" :style="{ flexShrink: 0 }">
                         <div class="variant-deck" :style="{ gridTemplateColumns: isCompact ? 'minmax(0, 1fr)' : testGridTemplateColumns }">
                             <div  v-for="id in activeVariantIds" :key="id" class="variant-cell">
-                                <TestVariantConfig :preview-source="() => readVariantSource(id)" v-if="!isCompact"
-                                  :label="getVariantLabel(id)" :version="variantVersionModels[id].value" :version-options="versionOptions"
-                                  :model-key="variantModelKeyModels[id].value" :options="modelSelection.textModelOptions.value" :refresh-models="modelSelection.refreshTextModels"
-                                  :running="variantRunning[id]" :disabled="isAnyVariantRunning"
-                                  :run-disabled="isAnyVariantRunning && !variantRunning[id]"
-                                  :feedback-tone="variantSourceFeedback[id].tone" :feedback-key="variantSourceFeedback[id].key"
-                                  :version-test-id="getVariantVersionTestId(id)" :model-test-id="getVariantModelTestId(id)" :run-test-id="getVariantRunTestId(id)"
-                                  @update:version="handleVariantVersionChange(id, $event)"
-                                  @update:model-key="variantModelKeyModels[id].value = $event"
-                                  @preview="previewMobileSource(id)" @run="runVariant(id)" @config="emit('config-model')">
-
-                                </TestVariantConfig>
-                                <div v-else
+                                <div
                                     class="variant-cell__controls"
                                     :class="{ 'variant-cell__controls--stacked': useStackedVariantControls }"
                                 >
@@ -286,6 +291,18 @@
                                 class="variant-result-card"
                                 content-style="padding: 0; height: 100%; max-height: 100%; overflow: hidden;"
                             >
+                                <div v-if="!isCompact" class="ui-column-header">
+                                  <TestVariantConfig :preview-source="() => readVariantSource(id)"
+                                    :label="getVariantLabel(id)" :version="variantVersionModels[id].value" :version-options="versionOptions"
+                                    :model-key="variantModelKeyModels[id].value" :options="modelSelection.textModelOptions.value" :refresh-models="modelSelection.refreshTextModels"
+                                    :running="variantRunning[id]" :disabled="isAnyVariantRunning"
+                                    :run-disabled="isAnyVariantRunning && !variantRunning[id]"
+                                    :feedback-tone="variantSourceFeedback[id].tone" :feedback-key="variantSourceFeedback[id].key"
+                                    :version-test-id="getVariantVersionTestId(id)" :model-test-id="getVariantModelTestId(id)" :run-test-id="getVariantRunTestId(id)"
+                                    @update:version="handleVariantVersionChange(id, $event)"
+                                    @update:model-key="variantModelKeyModels[id].value = $event"
+                                    @preview="previewMobileSource(id)" @run="runVariant(id)" @config="emit('config-model')" />
+                                </div>
                                 <MobileTestResultHeader v-if="isCompact" :variant="mobileVariants.find(item => item.id === id)!"
                                   :busy="isAnyVariantRunning" @run="runVariant(id)" />
                                 <div class="result-container">
@@ -298,11 +315,14 @@
 
                                     <div class="result-body">
                                         <OutputDisplay :fit-content="isCompact"
+                                            :show-toolbar="Boolean(getVariantResult(id).result || getVariantResult(id).reasoning || variantRunning[id])"
                                             :test-id="getVariantOutputTestId(id)"
                                             :content="getVariantResult(id).result"
                                     :output-record="getVariantResult(id)"
                                             :reasoning="getVariantResult(id).reasoning"
+                                            :placeholder="t('test.emptyHint.proMulti')"
                                             :streaming="variantRunning[id]"
+                                            :token-usage="getVariantResult(id)?.tokenUsage"
                                             :enableCopy="true"
                                             :enableFullscreen="true"
                                             :enableEdit="false"
@@ -368,8 +388,8 @@
                         </div>
                     </div></template>
   </VariantTestWorkspaceLayout>
-            </div>
-        </div>
+            </template>
+        </WorkspaceSplitShell>
     <WorkspaceRegionSwitch v-if="isCompact" v-model="mobileRegion" :optimizing="displayAdapter.displayedIsOptimizing.value" :testing="isAnyVariantRunning" />
     <TestSourcePreview v-model:show="showMobileSource" :title="t('workspace.viewPrompt')" :content="mobileSourceContent"
       :editable="mobileSourceEditable" @edit="editMobileSource" />
@@ -427,14 +447,13 @@ import CompareRoleSummary from '../evaluation/CompareRoleSummary.vue'
 import TestWorkspaceToolbar from '../TestWorkspaceToolbar.vue'
 import TestVariantConfig from '../TestVariantConfig.vue'
 import { getTextModelSelectionConfigId, findTextModelSelection } from '../../utils/text-model-selection'
-import { } from '@lucide/vue'
+import { MessageSquareText } from '@lucide/vue'
 import OptimizeWorkspaceLayout from '../common/OptimizeWorkspaceLayout.vue'
 import VariantTestWorkspaceLayout from '../common/VariantTestWorkspaceLayout.vue'
 import MobileTestResultHeader from '../common/MobileTestResultHeader.vue'
 import WorkspaceRegionSwitch from '../common/WorkspaceRegionSwitch.vue'
 import TestSourcePreview from '../common/TestSourcePreview.vue'
 import { useWorkspacePresentation } from '../../composables/ui/useWorkspacePresentation'
-import { useWorkspaceSplit } from '../../composables/ui/useWorkspaceSplit'
 import { useTestVariantBindings } from '../../composables/workspaces/useTestVariantBindings'
 import { useWorkspaceEvaluationActions } from '../../composables/workspaces/useWorkspaceEvaluationActions'
 import { useTestSourcePreview } from '../../composables/workspaces/useTestSourcePreview'
@@ -449,6 +468,7 @@ import {
     watch,
     onMounted,
     onUnmounted,
+    nextTick,
     type Ref,
 } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -461,26 +481,27 @@ import {
 } from '../../stores/session/useProMultiMessageSession'
 import {
     NCard,
-    NFlex,
     NButton,
     NText,
-    NEmpty,
     } from "naive-ui";
+import StudioEmptyState from "../common/StudioEmptyState.vue";
 import PromptPanelUI from "../PromptPanel.vue";
 import PromptPreviewPanel from "../PromptPreviewPanel.vue";
 import ConversationTestPanel from "./ConversationTestPanel.vue";
 import ConversationManager from "./ConversationManager.vue";
 import OutputDisplay from "../OutputDisplay.vue";
 import { beginOutputStream } from '../../utils/output-document'
+import { setOutputTokenUsage } from '../../utils/token-usage'
 import SaveTestResultExampleButton from '../SaveTestResultExampleButton.vue'
+import SaveTestResultExamplesBatchButton from '../SaveTestResultExamplesBatchButton.vue'
 import SelectWithConfig from "../SelectWithConfig.vue";
 import TextModelSelector from "../TextModelSelector.vue";
 import TestPanelVersionSelect from '../TestPanelVersionSelect.vue'
+import WorkspaceSplitShell from '../common/WorkspaceSplitShell.vue'
 import TestSourceLinkedCard from '../TestSourceLinkedCard.vue'
 import ToolCallDisplay from "../ToolCallDisplay.vue";
 import {
     AnalyzeActionIcon,
-    CompareHelpButton,
     CompareRoleConfigDialog,
     EvaluationPanel,
     EvaluationScoreBadge,
@@ -488,7 +509,6 @@ import {
 } from '../evaluation'
 import { buildCompareToolbarStatus } from '../evaluation/compare-ui'
 import WorkspaceUtilityMenu from '../common/WorkspaceUtilityMenu.vue'
-import ThemedTooltip from '../common/ThemedTooltip.vue'
 import { resolveSourceAssetRef } from '../../utils/source-asset'
 import { useConversationOptimization } from '../../composables/prompt/useConversationOptimization'
 import { usePromptDisplayAdapter } from '../../composables/prompt/usePromptDisplayAdapter'
@@ -496,6 +516,8 @@ import { useTemporaryVariables } from '../../composables/variable/useTemporaryVa
 import { useCompareRoleConfig, useEvaluationHandler, provideEvaluation, provideProContext, buildCompareEvaluationPayload, useTestSourceAreaFeedback, useTestVariantSourceFeedback } from '../../composables/prompt'
 import { useLocalPromptPreviewPanel } from '../../composables/prompt/useLocalPromptPreviewPanel'
 import { useWorkspaceModelSelection } from '../../composables/workspaces/useWorkspaceModelSelection'
+import { hasTestVariantOutput, quickModelSetupDismissed } from '../../composables/model/useQuickModelSetupState'
+import QuickModelSetupCard from '../common/QuickModelSetupCard.vue'
 import { useWorkspaceTemplateSelection } from '../../composables/workspaces/useWorkspaceTemplateSelection'
 import { OptionAccessors } from '../../utils/data-transformer'
 import { useToast } from "../../composables/ui/useToast";
@@ -511,6 +533,7 @@ import {
     buildConversationExecutionContext,
     hashString,
     hashVariables,
+    pickUsedVariables,
 } from '../../utils/prompt-variables'
 import {
     applyPatchOperationsToText,
@@ -798,6 +821,18 @@ const handleOpenPromptPreview = () => {
 
 // ✨ 新增：直接使用 session store 管理模型和模板选择
 const modelSelection = useWorkspaceModelSelection(servicesRef, proMultiSession)
+const showQuickModelSetup = computed(
+    () =>
+        modelSelection.modelsLoaded.value &&
+        modelSelection.textModelOptions.value.length === 0 &&
+        !quickModelSetupDismissed.value &&
+        !hasTestVariantOutput(proMultiSession.testVariantResults)
+)
+const handleQuickModelConfigured = async () => {
+    await modelSelection.refreshTextModels()
+    await nextTick()
+    conversationManagerRef.value?.focusPrimaryInput?.()
+}
 const templateSelection = useWorkspaceTemplateSelection(
     servicesRef,
     proMultiSession,
@@ -902,14 +937,8 @@ const {
     rememberOptimizeScroll, rememberTestScroll,
     showOptimization, showOptimizationSection, showTestResult, resetMobileView,
   } = useWorkspacePresentation('pro-multi')
-const splitRootRef = ref<HTMLElement | null>(null)
-const testPaneRef = ref<HTMLElement | null>(null)
-
-const { mainSplitLeftPct, onSplitPointerDown, onSplitKeydown } = useWorkspaceSplit({
-  root: splitRootRef,
-  getPercent: () => proMultiSession.layout.mainSplitLeftPct,
-  setPercent: percent => proMultiSession.setMainSplitLeftPct(percent),
-})
+const splitShellRef = ref<InstanceType<typeof WorkspaceSplitShell> | null>(null)
+const testPaneRef = computed(() => splitShellRef.value?.rightPaneRef ?? null)
 
 onUnmounted(() => {
     if (typeof window !== 'undefined') {
@@ -1062,6 +1091,10 @@ const isAnyVariantRunning = computed(() =>
 )
 
 const getVariantLabel = (id: TestVariantId) => ({ a: 'A', b: 'B', c: 'C', d: 'D' }[id])
+// 可批量保存为示例的测试列：与单列保存按钮的可用条件保持一致
+const saveExampleReadyVariantIds = computed(() =>
+  activeVariantIds.value.filter((id) => hasVariantResult(id) && !variantRunning[id])
+)
 
 const handleVariantVersionChange = (id: TestVariantId, value: string | number) => {
     const selection = value as TestPanelVersionValue
@@ -1191,8 +1224,6 @@ const getVariantVersionLabel = (id: TestVariantId): string => {
     )
 }
 
-const getVariantResolvedVersion = (id: TestVariantId): number =>
-    resolveSelectedMessageContent(variantVersionModels[id].value).resolvedVersion
 
 const compareReadyVariantIds = computed(() =>
     activeVariantIds.value.filter((id) => hasVariantResult(id) && !isVariantStale(id))
@@ -1219,9 +1250,6 @@ const compareRoleConfig = useCompareRoleConfig({
     persistedRoleSignatures: toRef(proMultiSession, 'compareSnapshotRoleSignatures'),
     persistRoles: (roles, signatures) => proMultiSession.updateCompareSnapshotRoles(roles, signatures),
 })
-const compareRoleEntryMap = computed(() =>
-    Object.fromEntries(compareRoleConfig.entries.value.map((entry) => [entry.id, entry]))
-)
 const compareToolbarStatus = computed(() =>
     activeVariantIds.value.length >= 2
         ? buildCompareToolbarStatus(
@@ -1344,13 +1372,33 @@ const runVariant = async (
         evaluationHandler.clearBeforeTest()
     }
 
-    variantResults.value[id] = { result: '', reasoning: '', requestPrompt: formatConversationAsText(input.messages) }
+    const runVersion = variantVersionModels[id].value
+    const rawMessages = buildMessagesForSelection(runVersion)
+    const usedParameters = pickUsedVariables(
+        rawMessages.map((message) => message.content),
+        { ...(variableManager?.allVariables.value || {}), ...mergedTestVariables.value },
+    )
+    variantResults.value[id] = {
+        result: '',
+        reasoning: '',
+        requestPrompt: formatConversationAsText(input.messages),
+        runSnapshot: {
+            prompt: resolveSelectedMessageContent(runVersion).text,
+            modelKey: input.modelKey,
+            version: runVersion,
+            input: {
+                messages: rawMessages.map((message) => ({ ...message })),
+                ...(usedParameters ? { parameters: usedParameters } : {}),
+            },
+        },
+    }
     variantToolCalls[id] = []
     showTestResult(id, !!opts?.silentSuccess)
     variantRunning[id] = true
     const runFingerprint = getVariantFingerprint(id)
     let failed = false
     const stream = beginOutputStream(variantResults.value[id], proMultiSession, `test:${id}`)
+    let capturedUsage: unknown
 
     try {
         await promptService.testCustomConversationStream(
@@ -1372,8 +1420,10 @@ const runVariant = async (
                     }
                     variantToolCalls[id].push(toolCallResult)
                 },
-                onComplete: () => {
-                    // 由 finally 统一收尾
+                onComplete: (response) => {
+                    if (!stream.signal.aborted) {
+                        capturedUsage = response?.metadata?.usage
+                    }
                 },
                 onError: (error: Error) => {
                     throw error
@@ -1381,9 +1431,6 @@ const runVariant = async (
             },
         )
 
-        if (!opts?.silentSuccess) {
-            toast.success(t('toast.success.testComplete'))
-        }
         return true
     } catch (_error) {
         failed = true
@@ -1393,11 +1440,21 @@ const runVariant = async (
         return false
     } finally {
         stream.finish(failed)
+        if (!failed && !stream.signal.aborted && stream.document.isCurrent && capturedUsage !== undefined) {
+            setOutputTokenUsage(stream.document.record, capturedUsage)
+        }
         if (stream.document.isCurrent) {
             variantRunning[id] = false
             variantLastRunFingerprint.value[id] = failed ? `failed:${runFingerprint}` : runFingerprint
             if (opts?.persist !== false) {
-                void proMultiSession.saveSession()
+                const saved = await proMultiSession.saveSession()
+                if (stream.document.isCurrent && !stream.signal.aborted) {
+                    if (!saved) {
+                        toast.warning(t('workspace.testResultSaveFailed'))
+                    } else if (!failed && !opts?.silentSuccess) {
+                        toast.success(t('toast.success.testComplete'))
+                    }
+                }
             }
         }
     }
@@ -1419,11 +1476,13 @@ const runAllVariants = useWorkspaceTestBatch({
           allowParallel: true,
           persist: false,
         }),
-      complete: (results) => {
-        void proMultiSession.saveSession()
-
+      complete: async (results) => {
+        const saved = await proMultiSession.saveSession()
+        if (!saved) {
+          toast.warning(t('workspace.testResultSaveFailed'))
+        }
         if (results.every(Boolean)) {
-          toast.success(t('toast.success.testComplete'))
+          if (saved) toast.success(t('toast.success.testComplete'))
         } else {
           toast.error(t('toast.error.testFailed'))
         }
@@ -1996,7 +2055,7 @@ const mobileVariants = computed(() => activeVariantIds.value.map(id => {
 
   }
 }))
-const conversationManagerRef = ref<{ expand: () => void } | null>(null)
+const conversationManagerRef = ref<{ expand: () => void; focusPrimaryInput?: () => void } | null>(null)
 const {
   show: showMobileSource, content: mobileSourceContent, editable: mobileSourceEditable,
   preview: previewMobileSource, edit: editMobileSource,
@@ -2031,34 +2090,20 @@ watch(() => displayAdapter.displayedIsOptimizing.value, (running, previous) => {
     overflow: visible;
 }
 
-.workspace-page-tools {
-    display: contents;
+.multi-optimize-controls {
+    padding: var(--ui-space-3) var(--ui-space-4);
+    border-top: 1px solid var(--ui-divider);
+    background: var(--ui-surface-subtle);
 }
 
-.context-system-split {
-    display: grid;
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
+.compact-two-region .multi-optimize-controls {
+    padding: var(--ui-space-2) 0;
+    background: transparent;
 }
 
-.split-pane {
-    min-height: 0;
-}
-
-.split-divider {
-    cursor: col-resize;
-    background: var(--n-divider-color, rgba(0, 0, 0, 0.08));
-    border-radius: 999px;
-    margin: 6px 0;
-    transition: background 120ms ease;
-}
-
-.split-divider:hover,
-.split-divider:focus-visible {
-    background: var(--n-primary-color, rgba(59, 130, 246, 0.5));
-    outline: none;
+.context-system-workspace:not(.compact-two-region) .variant-result-card {
+    border-color: var(--ui-border);
+    border-radius: var(--ui-radius-lg);
 }
 
 .test-area-top {

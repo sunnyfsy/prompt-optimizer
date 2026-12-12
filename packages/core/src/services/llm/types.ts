@@ -131,12 +131,29 @@ export interface ImageUnderstandingImageInput {
   mimeType?: string;
 }
 
+export type VideoUnderstandingSource =
+  | { kind: 'url'; url: string }
+  | { kind: 'inline'; mimeType: string; data: string }
+
+export interface VideoUnderstandingRequest {
+  prompt: string
+  video: VideoUnderstandingSource
+}
+
 export interface ImageUnderstandingRequest {
   systemPrompt?: string;
   userPrompt: string;
   images: ImageUnderstandingImageInput[];
   paramOverrides?: Record<string, unknown>;
   responseMimeType?: string;
+}
+
+/** Provider token counts. A null value indicates an unreported or invalid count. */
+export interface LLMTokenUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedInputTokens: number | null;
+  totalTokens: number | null;
 }
 
 /**
@@ -148,9 +165,20 @@ export interface LLMResponse {
   toolCalls?: ToolCall[];  // 🆕 工具调用信息
   metadata?: {
     model?: string;
+    /** @deprecated Use metadata.usage instead. */
     tokens?: number;
     finishReason?: string;
+    usage?: LLMTokenUsage;
   };
+}
+
+/** Public evidence from the actual SDK request body, with no connection settings. */
+export interface TextRequestEvidence {
+  modelId: string;
+  api: 'chat-completions' | 'responses';
+  parameters: Record<string, string | number | boolean | null>;
+  /** Vetted field names only. "other" represents private or unrecognized fields. */
+  omittedParameterNames: string[];
 }
 
 /**
@@ -194,6 +222,13 @@ export interface ModelOption {
   label: string; // 显示标签，通常是模型名称
 }
 
+export type TextConnectionTestDraft = Pick<RuntimeModelSelection, 'modelId' | 'paramOverrides'> & {
+  providerId?: string;
+  connectionConfig?: ModelTextModelConfig['connectionConfig'];
+  /** Skip reading an existing saved record by `provider` key (for brand-new unsaved drafts). */
+  skipStoredLookup?: boolean;
+};
+
 /**
  * LLM服务接口
  */
@@ -213,7 +248,7 @@ export interface ILLMService {
    */
   sendMessageStructured(messages: Message[], provider: string): Promise<LLMResponse>;
 
-
+  sendVideoUnderstanding(request: VideoUnderstandingRequest, modelKey: string): Promise<LLMResponse>;
 
   /**
    * 发送流式消息（支持结构化和传统格式）
@@ -240,9 +275,9 @@ export interface ILLMService {
   ): Promise<void>;
 
   /**
-   * 测试连接
+   * 测试连接（支持传入内存草稿，无需提前落盘）
    */
-  testConnection(provider: string): Promise<void>;
+  testConnection(provider: string, draft?: TextConnectionTestDraft): Promise<void>;
 
   /**
    * 获取模型列表，以下拉选项格式返回
@@ -295,6 +330,8 @@ export interface ITextProviderAdapter {
    * @throws SDK原始错误（保留完整堆栈）
    */
   sendMessage(messages: Message[], config: TextModelConfig): Promise<LLMResponse>
+
+  sendVideoUnderstanding(request: VideoUnderstandingRequest, config: TextModelConfig): Promise<LLMResponse>
 
   /**
    * 发送流式消息

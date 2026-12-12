@@ -16,6 +16,8 @@ export type TemplateType =
   | 'text2imageOptimize'
   | 'image2imageOptimize'
   | 'multiimageOptimize'
+  | 'videoOptimize'
+  | 'videoIterate'
   | 'imageIterate'
   | 'iterate'
   | 'conversation-message-optimize'
@@ -23,6 +25,7 @@ export type TemplateType =
   | 'context-iterate'
   | 'evaluation'
   | 'image-prompt-composition'
+  | 'video-prompt-composition'
   | 'image-prompt-migration';
 export type Language = 'zh' | 'en';
 
@@ -78,6 +81,8 @@ export class StaticLoader {
         'text2imageOptimize': { zh: {}, en: {} },
         'image2imageOptimize': { zh: {}, en: {} },
         'multiimageOptimize': { zh: {}, en: {} },
+        'videoOptimize': { zh: {}, en: {} },
+        'videoIterate': { zh: {}, en: {} },
         'imageIterate': { zh: {}, en: {} },
         'iterate': { zh: {}, en: {} },
         'conversation-message-optimize': { zh: {}, en: {} },
@@ -85,6 +90,7 @@ export class StaticLoader {
         'context-iterate': { zh: {}, en: {} },
         'evaluation': { zh: {}, en: {} },
         'image-prompt-composition': { zh: {}, en: {} },
+        'video-prompt-composition': { zh: {}, en: {} },
         'image-prompt-migration': { zh: {}, en: {} }
       };
 
@@ -116,6 +122,12 @@ export class StaticLoader {
           case 'multiimageOptimize':
             normalizedType = 'multiimageOptimize';
             break;
+          case 'videoOptimize':
+            normalizedType = 'videoOptimize';
+            break;
+          case 'videoIterate':
+            normalizedType = 'videoIterate';
+            break;
           case 'imageIterate':
             normalizedType = 'imageIterate';
             break;
@@ -132,7 +144,8 @@ export class StaticLoader {
             normalizedType = 'evaluation';
             break;
           case 'image-prompt-composition':
-            normalizedType = 'image-prompt-composition';
+          case 'video-prompt-composition':
+            normalizedType = templateType;
             break;
           case 'image-prompt-migration':
             normalizedType = 'image-prompt-migration';
@@ -166,6 +179,8 @@ export class StaticLoader {
         text2imageOptimize: Object.keys(byType.text2imageOptimize.zh).length + Object.keys(byType.text2imageOptimize.en).length,
         image2imageOptimize: Object.keys(byType.image2imageOptimize.zh).length + Object.keys(byType.image2imageOptimize.en).length,
         multiimageOptimize: Object.keys(byType.multiimageOptimize.zh).length + Object.keys(byType.multiimageOptimize.en).length,
+        videoOptimize: Object.keys(byType.videoOptimize.zh).length + Object.keys(byType.videoOptimize.en).length,
+        videoIterate: Object.keys(byType.videoIterate.zh).length + Object.keys(byType.videoIterate.en).length,
         imageIterate: Object.keys(byType.imageIterate.zh).length + Object.keys(byType.imageIterate.en).length,
         iterate: Object.keys(byType.iterate.zh).length + Object.keys(byType.iterate.en).length,
         'conversation-message-optimize': Object.keys(byType['conversation-message-optimize'].zh).length + Object.keys(byType['conversation-message-optimize'].en).length,
@@ -173,6 +188,7 @@ export class StaticLoader {
         'context-iterate': Object.keys(byType['context-iterate'].zh).length + Object.keys(byType['context-iterate'].en).length,
         evaluation: Object.keys(byType.evaluation.zh).length + Object.keys(byType.evaluation.en).length,
         'image-prompt-composition': Object.keys(byType['image-prompt-composition'].zh).length + Object.keys(byType['image-prompt-composition'].en).length,
+        'video-prompt-composition': Object.keys(byType['video-prompt-composition'].zh).length + Object.keys(byType['video-prompt-composition'].en).length,
         'image-prompt-migration': Object.keys(byType['image-prompt-migration'].zh).length + Object.keys(byType['image-prompt-migration'].en).length
       });
 

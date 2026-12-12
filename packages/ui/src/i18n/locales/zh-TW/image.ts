@@ -35,11 +35,19 @@ const messages = {
       "multiImageMinHint": "再新增一張圖片後即可開始多圖生圖",
       "multiImageReadyHint": "請至少上傳兩張圖片，再開始多圖生圖",
       "selectImage": "選擇",
+      "replaceImage": "替換",
+      "replaceImageAriaLabel": "替換圖片",
+      "requestSize": "{count} 張圖片 · 預估 API 上傳 {size}",
+      "requestSizeWillCompress": "{count} 張圖片 · 預估 API 上傳 {size} · 優化前將自動壓縮至約 {limit}",
       "optimizeTemplate": "優化範本",
       "templatePlaceholder": "請選擇範本",
       "textModel": "文字模型",
       "modelPlaceholder": "選擇模型",
       "optimizing": "優化中...",
+      "cancelOptimization": "取消優化",
+      "optimizationCancelled": "已取消優化",
+      "firstTokenTimeout": "模型在 90 秒內未回傳任何內容，請檢查網路、模型能力或稍後重試",
+      "totalTimeout": "優化超過 3 分鐘，已自動停止；已回傳的內容會保留",
       "optimizePrompt": "優化提示詞",
       "extractFromImage": "參考圖",
       "extracting": "提取中",
@@ -48,10 +56,13 @@ const messages = {
       "extractFailed": "圖片提取失敗"
     },
     "referenceImage": {
+      "pickHint": "點選、拖入或貼上參考圖",
+      "analyzing": "正在辨識參考圖…",
+      "generate": "產生提示詞",
       "replicateAction": "復刻",
-      "replicateActionDescription": "忽略目前提示詞，以參考圖為主反推提示詞與變數",
+      "replicateActionDescription": "根據參考圖產生可重複使用的提示詞，並取代目前提示詞",
       "styleLearnAction": "風格學習",
-      "styleLearnActionDescription": "保留目前提示詞主體，只學習圖片的風格、構圖與色彩",
+      "styleLearnActionDescription": "保留目前提示詞主體，融合參考圖的風格、構圖與色彩，並更新目前提示詞",
       "styleLearnDisabledHint": "請先輸入你想畫什麼",
       "processingStatus": "處理中",
       "readyStatus": "已生成",
@@ -62,7 +73,7 @@ const messages = {
       "variablePreview": "提取到的變數",
       "noVariables": "目前還沒有提取到變數",
       "applyToPrompt": "套用到目前提示詞",
-      "applySuccess": "已寫入目前提示詞"
+      "applySuccess": "已更新目前提示詞"
     },
     "generation": {
       "imageModel": "圖像模型",
@@ -73,7 +84,7 @@ const messages = {
       "processing": "處理中",
       "validationFailed": "目前設定或模型不支援此操作",
       "generateFailed": "圖像生成失敗",
-      "missingRequiredFields": "請選擇圖像模型並確保有有效的提示詞",
+      "missingRequiredFields": "請先選擇圖像模型（可在「模型連線 → 圖像」中新增）並確保有有效的提示詞",
       "missingVariables": "偵測到缺失或未填變數：{vars}",
       "forbiddenTemplateSyntax": "不支援使用未轉義 Mustache 語法（如三花括號或 & 標籤），請使用一般變數占位符",
       "inputImageRequired": "請先上傳輸入圖像（圖生圖模式需要輸入圖）",
@@ -93,16 +104,21 @@ const messages = {
       "textOutput": "文字輸出",
       "noOriginalResult": "暫無原始結果",
       "noOptimizedResult": "暫無優化結果",
-      "noGenerationResult": "暫無生成結果"
+      "noGenerationResult": "暫無生成結果",
+      "noImageModelTitle": "尚未設定圖像模型",
+      "noImageModelDescription": "圖像生成需單獨設定生圖模型（與文字模型分開管理）。",
+      "configureImageModel": "設定圖像模型"
     },
     "upload": {
       "title": "上傳參考圖片",
       "dragText": "點選或拖拽上傳圖片",
+      "dropToUpload": "放開即可上傳",
       "fileRequirements": "支援最大 50MB 的 PNG/JPEG，大圖會自動預處理",
       "uploadFailed": "上傳失敗",
       "uploadSuccess": "上傳成功",
       "preparedSuccess": "圖片已完成模型相容性處理：{before} → {after}",
       "preparedBatchSuccess": "已為模型相容性處理 {count} 張圖片",
+      "batchBudgetApplied": "本次請求的參考圖已壓縮，預估上傳 {size}",
       "processingFailed": "圖片處理失敗，請嘗試較小的圖片",
       "confirmTitle": "確認處理圖片",
       "confirmDescription": "為滿足模型輸入限制，將調整 {count} 張圖片的尺寸或重新編碼；處理後的檔案大小可能略有增加。",
@@ -136,8 +152,8 @@ const messages = {
         "placeholder": "請輸入配置名稱"
       },
       "displayName": {
-        "label": "顯示名稱",
-        "placeholder": "請輸入顯示名稱"
+        "label": "連線名稱",
+        "placeholder": "輸入連線名稱"
       },
       "enabled": {
         "label": "啟用狀態"
@@ -195,7 +211,7 @@ const messages = {
       }
     },
     "model": {
-      "section": "模型配置",
+      "section": "預設模型",
       "label": "選擇模型",
       "placeholder": "請選擇模型",
       "loading": "正在載入模型...",
@@ -209,8 +225,8 @@ const messages = {
       "selectRequired": "請選擇一個模型進行測試",
       "count": "共 {count} 個模型",
       "capabilities": "模型能力",
-      "empty": "暫無圖像模型配置",
-      "addFirst": "新增第一個圖像模型",
+      "empty": "暫無圖像連線，請先在「模型連線 → 圖像」中新增",
+      "addFirst": "新增圖像連線",
       "staticLoaded": "已載入靜態模型",
       "noStaticModels": "沒有靜態模型",
       "staticLoadFailed": "載入靜態模型失敗",
@@ -235,7 +251,7 @@ const messages = {
     "params": {
       "outputFormat": {
         "label": "輸出格式",
-        "description": "預設生成 PNG 圖片，也可以選擇 GIF 動圖",
+        "description": "選擇輸出格式，留空則使用模型預設格式",
         "png": "PNG 圖片",
         "gif": "GIF 動圖"
       },

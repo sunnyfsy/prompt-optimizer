@@ -1,79 +1,111 @@
-# MCP 服务器
+# MCP 集成
 
-这页只讲 MCP 本身，不再把它和 Web 页面混在一起。
+通过 Prompt Optimizer 的新版 **MCP（Model Context Protocol）**，你可以在 Claude Desktop、Codex、Cursor 等 AI 客户端里直接复用已有的**桌面版或网页版资料**（模型配置、收藏、历史记录、模板与变量），无需重复配置 API Key，就能完成「优化提示词 → 同模型 A/B 对照测试 → 评估 → 保存定稿」的完整工作流。
 
-先记住一句话：
+> 你可以这样直接吩咐助手：
+>
+> “帮我优化这句提示词：‘把工作记录写成周报。’用同一个模型分别测试原版和新版。工作记录是‘周一修复登录超时，周三上线，周五收到两条用户反馈’。把两份周报放在一起给我看，满意后存入历史记录。”
 
-**MCP 是给客户端接入 Prompt Optimizer 核心能力的接口层，不是 Web 前端页面。**
+!!! info "版本与运行环境"
+    新版 MCP（`@prompt-optimizer/mcp-server`，`v2.18.0` 起与主应用版本同步发布）需要 **Node.js 24、25 或 26**。如果你之前使用的是旧版 Docker `/mcp` 接口，请参阅文末的[旧版 Docker Streamable HTTP（仅保留兼容）](#legacy-docker-mcp)。
 
-## 它和 Web、Docker 是什么关系
+## 快速接入（`stdio`）
 
-最容易混淆的其实是这三个词：
+在支持 MCP 的客户端中添加 `stdio` 服务配置（Claude Desktop、Cursor 等通用 JSON 格式）：
 
-| 方式 | 包含什么 | 典型入口 |
-| --- | --- | --- |
-| Web 版 | 只有前端页面 | `/` |
-| Docker 版 | Web 页面 + MCP 服务 | `/` 和 `/mcp` |
-| 独立 MCP | 只有 MCP 服务 | `http://host:port/mcp` 或 `stdio` |
+```json
+{
+  "mcpServers": {
+    "prompt-optimizer": {
+      "command": "npx",
+      "args": ["-y", "@prompt-optimizer/mcp-server"]
+    }
+  }
+}
+```
 
-如果你只是想在浏览器里使用产品，去看 [Web 版部署](../deployment/web.md)。
+或在命令行 / Codex CLI 中直接使用启动命令：
 
-如果你想一次起 Web 和 MCP，去看 [Docker 基础部署](../deployment/docker-basic.md)。
+```bash
+npx -y @prompt-optimizer/mcp-server
+```
 
-## 当前支持哪两种传输方式
+- 如果客户端将命令和参数分开填写：命令填 `npx`（Windows 如遇路径问题可填 `npx.cmd`），参数依次填 `-y` 和 `@prompt-optimizer/mcp-server`。
+- 也可在参数末尾追加资料参数（见下文 `--desktop-profile` 与 `--product-url`）。
 
-当前实现里支持：
+## 选择数据来源：桌面版或网页版
 
-- `Streamable HTTP`
-- `stdio`
+新版 MCP 不会要求你在环境变量里重新写一遍 API Key，而是直接复用你在 Prompt Optimizer 中已经配好的模型与数据。
 
-不过对大多数用户来说，最常用的仍然是 HTTP 方式，因为它更适合 Docker、自托管和远程客户端接入。
+### 方式一：使用桌面版资料（默认）
 
-## 当前提供的工具
+- 无额外参数时，MCP 默认读取本机桌面版已初始化的资料（SQLite）。
+- **关闭桌面应用也能正常优化、测试、评估和保存**；仅在读写桌面图片库或导入导出完整 ZIP 备份时，需要保持 Windows 桌面应用打开。
+- 如果手上有一份已初始化的桌面资料目录，可在启动参数末尾追加：
 
-当前可以确认 MCP 端暴露了 3 个工具：
+```text
+--desktop-profile=<绝对目录路径>
+```
 
-- `optimize-user-prompt`
-- `optimize-system-prompt`
-- `iterate-prompt`
+支持传入多个 `--desktop-profile`。只要目录内包含已初始化的资料，即使未安装桌面应用，也能使用其中的模型、收藏和历史记录。
 
-它们直接复用 Prompt Optimizer 的核心提示词处理能力。
+### 方式二：使用网页版资料（含在线版与自部署）
 
-### 工具分别适合什么
+网页版把模型配置、收藏和历史保存在当前浏览器个人资料的 IndexedDB 中。**即使网址完全相同，Chrome 的「工作」、Chrome 的「个人」和 Edge 也各自独立保存一份资料**；同一浏览器资料内按协议、主机和端口区分站点。
 
-#### `optimize-user-prompt`
+1. 把你常用的 Prompt Optimizer 完整网址告诉 AI 助手（在线版 `https://prompt.always200.com` 或自部署地址均可）；如果想设为默认来源，在启动参数末尾追加：
 
-适合优化直接发给模型的任务型提示词。
+    ```text
+    --product-url=https://prompt.always200.com
+    ```
 
-主要输入：
+2. 首次连接时，在同一台电脑上，用存有目标资料的**对应浏览器和个人资料**打开助手给出的一次性授权链接。
+3. 核对站点与权限，可为该来源取一个易识别的名称（如「Chrome 工作」），然后点击 **允许连接**。
+4. 读写和运行模型期间**保持该授权标签页打开**。点击「MCP 已连接 · 断开连接」或关闭标签页即可结束授权；下次需要继续使用时，告诉助手来源名称，在原浏览器资料中打开新授权链接即可重连。
 
-- `prompt`
-- 可选 `template`
+!!! tip "网页连接注意事项"
+    - 网页授权会连接本机 MCP 的临时回环地址 `ws://127.0.0.1:<端口>/bridge`。若浏览器弹出“访问本地网络”提示，核对站点无误后允许即可；自部署站点若配置了自定义 CSP，请确认 `connect-src` 放行本地回环地址。
+    - Windows 上已实测验证 Chrome、Edge 和 Firefox 的读写与资料隔离；macOS（含 Safari）和 Linux 尚待同等实机验证。
 
-#### `optimize-system-prompt`
+## 通过 MCP 能做什么
 
-适合优化角色设定、行为边界、规则约束这类 system prompt。
+| 场景 | 说明 |
+| --- | --- |
+| **优化与迭代** | 使用已保存的模型与内置/自定义模板，执行系统提示词、用户提示词、多消息上下文优化与按反馈迭代 |
+| **同模型 / 多模型对照** | 一次发起 2–4 个候选的批量对照（`test-batch`），支持「同一模型比两版提示词」或「同一提示词比多个模型」，并可运行评估 |
+| **复用与沉淀资产** | 按精确版本读取收藏中的提示词，查询或更新收藏夹、模板、变量、多消息上下文；将定稿显式存入历史记录或收藏夹 |
+| **多模态任务** | 复用已配置的图像与视频模型，执行文生图、图片理解、视频理解、视频生成及图片库管理 |
+| **安全边界** | 查询配置时自动脱敏 API Key 与请求头；只使用资料库里已有的模型配置，不凭空创建收费连接；写操作带版本号并发校验 |
 
-主要输入：
+??? info "进阶参考：MCP 工具目录与业务域"
+    客户端连接后可先调用 `po_catalog` 获取完整的业务操作目录与运行参数契约（`runContracts`）：
 
-- `prompt`
-- 可选 `template`
+    | 工具 | 用途 |
+    | --- | --- |
+    | `po_catalog` | 返回所有可用业务域、操作参数位置以及异步运行契约 |
+    | `po_sources_list` / `po_sources_open` / `po_sources_close` / `po_sources_authorize` | 列出、打开、关闭桌面或网页来源，以及生成网页授权/重连链接 |
+    | `po_query` / `po_mutate` | 查询与写入产品业务域（`favorites`、`assets`、`templates`、`models`、`imageModels`、`videoModels`、`providers`、`contexts`、`history`、`variables`、`workspaces`、`settings`、`data`），写操作需携带 `expectedRevision` 与 `requestKey` |
+    | `po_runs_start` / `po_runs_get` / `po_runs_list` / `po_runs_cancel` | 启动并轮询异步运行（`optimize`、`iterate`、`optimize-message`、`test`、`test-conversation`、`test-batch`、`evaluate`、`extract-variables`、`generate-variable-values`、`model-list`、`model-test`、`image`、`image-understand`、`video`、`video-understand` 等） |
+    | `po_runs_save` / `po_runs_delete` | 将运行结果显式归档到当前资料，或以 `target: "history"` 存入产品历史记录 |
+    | `po_resources` / `po_data_export_file` | 读写图片库、导入导出完整资源 ZIP 包或导出应用 JSON |
 
-#### `iterate-prompt`
+    更底层的契约细节和开发验证入口可参阅仓库中的 [desktop-mcp.md](https://github.com/linshenkx/prompt-optimizer/blob/develop/docs/user/desktop-mcp.md)。
 
-适合在已有提示词基础上，按具体问题继续改。
+## 常见问题
 
-主要输入：
+- **启动报 Node 版本不兼容**：确认本机 `node -v` 为 **24、25 或 26**。
+- **找不到模型配置**：MCP 只复用你在桌面版或已授权网页版中**已启用**的模型，请先在应用内完成[模型连接](../basic/models.md)并测试通过。
+- **网页来源显示 `offline`**：说明上次授权的标签页已关闭或 MCP 已重启，让助手重新发起授权并在原浏览器资料中打开链接即可恢复。
+- **写设置或工作区时提示 `DESKTOP_STATE_IN_USE`**：检测到桌面应用窗口正处于打开状态，为避免覆盖界面里未保存的编辑，请先关闭桌面应用再执行此类写操作。
 
-- `prompt`
-- `requirements`
-- 可选 `template`
+---
 
-## 最常见的 3 种启动方式
+## 旧版 Docker Streamable HTTP（仅保留兼容） {#legacy-docker-mcp}
 
-### 1. 通过 Docker 使用 `/mcp`
+!!! note "旧版说明"
+    官方 Docker 镜像内置的 `/mcp`（Streamable HTTP）属于早期版本架构，仅提供 3 个基础优化工具且依赖容器环境变量配置 API Key，**目前已停止新增功能，仅保留向后兼容**。新接入请优先使用上方的新版 MCP。
 
-如果你已经在看 Docker 文档，这是最省事的方式，因为 Web 页面和 MCP 服务会一起起来。
+如果已有工作流依赖旧版容器 `/mcp`：
 
 ```bash
 docker run -d -p 8081:80 \
@@ -83,155 +115,13 @@ docker run -d -p 8081:80 \
   linshen/prompt-optimizer
 ```
 
-启动后：
-
-- Web：`http://localhost:8081`
-- MCP：`http://localhost:8081/mcp`
-
-### 2. 本地独立跑 HTTP 模式
-
-开发模式：
-
-```bash
-pnpm install
-pnpm mcp:dev
-```
-
-生产模式：
-
-```bash
-pnpm mcp:build
-pnpm mcp:start
-```
-
-当前根目录快捷命令默认启动的是 HTTP 模式。
-
-默认地址：
-
-```text
-http://localhost:3000/mcp
-```
-
-### 3. 直接使用 stdio
-
-如果你要接入只支持 `stdio` 的 MCP 客户端，需要直接以 `stdio` 方式启动 `mcp-server` 可执行入口，而不是使用默认的 `pnpm mcp:dev` / `pnpm mcp:start`。
-
-这也是为什么当前公开文档优先围绕 HTTP 方式来写。
-
-## MCP 默认模型是怎么选的
-
-MCP 服务会从当前可用的文本模型里选择一个 `mcp-default` 作为工具调用的默认模型。
-
-你可以通过两步控制它：
-
-1. 先提供至少一个可用的文本模型环境变量
-2. 再用 `MCP_DEFAULT_MODEL_PROVIDER` 指定优先 provider
-
-例如：
-
-```bash
-VITE_OPENAI_API_KEY=...
-VITE_GEMINI_API_KEY=...
-VITE_DEEPSEEK_API_KEY=...
-VITE_GROK_API_KEY=...
-VITE_SILICONFLOW_API_KEY=...
-VITE_ZHIPU_API_KEY=...
-```
-
-自定义 OpenAI 兼容接口：
-
-```bash
-VITE_CUSTOM_API_KEY=...
-VITE_CUSTOM_API_BASE_URL=http://localhost:11434/v1
-VITE_CUSTOM_API_MODEL=qwen2.5:7b
-```
-
-MCP 自身配置：
-
-```bash
-MCP_DEFAULT_MODEL_PROVIDER=openai
-MCP_LOG_LEVEL=info
-MCP_HTTP_PORT=3000
-MCP_DEFAULT_LANGUAGE=zh
-```
-
-### `MCP_DEFAULT_MODEL_PROVIDER` 不是在做什么
-
-它不是在“新建一套模型配置”。
-
-它的作用只是：
-
-- 当当前环境里有多个可用模型时，优先选哪个 provider 作为 `mcp-default`
-
-如果没有命中，它会退回到“当前可用模型里的第一个”。
-
-## 怎么验证 MCP 服务
-
-推荐直接用 MCP Inspector：
-
-```bash
-pnpm mcp:dev
-npx @modelcontextprotocol/inspector
-```
-
-在 Inspector 中：
-
-1. 选择 `Streamable HTTP`
-2. 填入 `http://localhost:3000/mcp`
-3. 连接后查看工具列表
-
-### `curl /mcp` 能说明什么
-
-`curl` 只能帮助你确认：
-
-- 路由是不是通的
-- 反向代理是不是把 `/mcp` 转发到了 MCP 服务
-
-它**不能**完整模拟 MCP 的初始化握手和工具调用。
-
-所以：
-
-- 部署排障时，用 `curl` 看路由可达性是有意义的
-- 真正验证协议和工具，还是优先用 MCP Inspector 或真实 MCP 客户端
-
-## Docker + 密码保护时要注意什么
-
-如果你在 Docker 部署里还设置了 `ACCESS_PASSWORD`，当前 Nginx 配置会让 `/mcp` 路由绕过 Web 密码页，这样 MCP 客户端才能正常连接。
-
-也就是说：
-
-- Web 页面仍可受密码保护
-- `/mcp` 不应再被 Basic Auth 拦住
-
-## 常见问题
-
-### 连接不上 `/mcp`
-
-优先检查：
-
-1. 服务是否真的启动
-2. 端口是否正确
-3. 客户端是否支持 Streamable HTTP
-4. 防火墙是否放行对应端口
-
-### 工具报“默认模型未配置或未启用”
-
-这通常说明：
-
-- 当前环境里没有可用的文本模型
-- 或者你指定的 `MCP_DEFAULT_MODEL_PROVIDER` 没有匹配到可用模型
-
-最稳的做法是先保证至少一套文本模型环境变量可用，再决定要不要指定默认 provider。
-
-### 端口被占用
-
-```bash
-MCP_HTTP_PORT=3001 pnpm mcp:dev
-```
+- **MCP 地址**：`http://localhost:8081/mcp`（传输方式选择 **Streamable HTTP**；即使启用了 `ACCESS_PASSWORD`，容器 Nginx 也会放行 `/mcp`）
+- **暴露工具**：`optimize-user-prompt`、`optimize-system-prompt`、`iterate-prompt`
+- **连接校验**：可用 `npx @modelcontextprotocol/inspector` 选择 Streamable HTTP 连接验证（`curl /mcp` 仅能检查路由连通，不能替代协议握手）
 
 ## 相关页面
 
-- [Web 版部署](../deployment/web.md)
+- [快速开始](quick-start.md)
+- [模型连接](../basic/models.md)
 - [Docker 基础部署](../deployment/docker-basic.md)
-- [Docker 高级配置](../deployment/docker-advanced.md)
 - [连接问题](../help/connection-issues.md)

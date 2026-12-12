@@ -1,6 +1,7 @@
 import OpenAI from 'openai'
 import { AbstractTextProviderAdapter } from './abstract-adapter'
 import { APIError } from '../errors'
+import { normalizeChatCompletionUsage, normalizeResponsesUsage } from '../usage'
 import { normalizeCustomRequestHeaders } from '../../../utils/custom-request-headers'
 import type {
   TextProvider,
@@ -8,7 +9,9 @@ import type {
   TextModelConfig,
   Message,
   ImageUnderstandingRequest,
+  VideoUnderstandingRequest,
   LLMResponse,
+  LLMTokenUsage,
   StreamHandlers,
   ToolDefinition,
   ParameterDefinition
@@ -369,6 +372,44 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     return rawRequestStyle === 'responses' ? 'responses' : 'chat_completions'
   }
 
+  private shouldIncludeStreamUsage(
+    config: TextModelConfig,
+    restParams: Record<string, unknown>
+  ): boolean {
+    if (restParams.stream_options !== undefined) {
+      return false
+    }
+
+    const providerId = config.providerMeta?.id || this.getProvider().id
+    if (this.getProvider().id !== 'openai' || providerId !== 'openai') {
+      return false
+    }
+
+    const rawBaseURL = (config.connectionConfig?.baseURL || this.getProvider().defaultBaseURL || '').trim()
+    if (!rawBaseURL) {
+      return true
+    }
+
+    try {
+      return new URL(rawBaseURL).hostname.toLowerCase() === 'api.openai.com'
+    } catch {
+      return false
+    }
+  }
+
+  private buildChatStreamRequest(messages: Message[], config: TextModelConfig) {
+    const { timeout: _timeout, model: _model, messages: _messages, stream: _stream, ...parameters } = config.paramOverrides ?? {}
+    return {
+      model: config.modelMeta.id,
+      messages: messages.map(({ role, content }) => ({ role, content })),
+      stream: true as const,
+      ...(this.shouldIncludeStreamUsage(config, parameters)
+        ? { stream_options: { include_usage: true } }
+        : {}),
+      ...parameters
+    }
+  }
+
   private buildResponsesInput(messages: Message[]): any[] {
     return messages.map((message, index) => {
       if (message.role === 'tool') {
@@ -395,7 +436,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     return `data:${image.mimeType || 'image/png'};base64,${imageData}`
   }
 
-  private buildResponsesImageUnderstandingInput(
+  protected buildResponsesImageUnderstandingInput(
     request: ImageUnderstandingRequest
   ): any[] {
     const input: any[] = []
@@ -488,6 +529,20 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     return this.parseResponsesResponse(response, config.modelMeta.id)
   }
 
+  private buildResponsesStreamRequest(
+    messages: Message[],
+    config: TextModelConfig,
+    inputOverride?: any[],
+    paramOverrides?: Record<string, unknown>
+  ) {
+    return {
+      model: config.modelMeta.id,
+      input: inputOverride ?? this.buildResponsesInput(messages),
+      stream: true as const,
+      ...this.normalizeResponsesParams(paramOverrides ?? config.paramOverrides)
+    }
+  }
+
   private async sendResponsesMessageStream(
     openai: OpenAI,
     messages: Message[],
@@ -497,32 +552,35 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     inputOverride?: any[],
     paramOverrides?: Record<string, unknown>
   ): Promise<void> {
-    const responsesConfig: any = {
-      model: config.modelMeta.id,
-      input: inputOverride ?? this.buildResponsesInput(messages),
-      stream: true,
-      ...this.normalizeResponsesParams(paramOverrides ?? config.paramOverrides)
-    }
-
-    if (tools?.length) {
-      responsesConfig.tools = tools
-    }
+    const responsesConfig = {
+      ...this.buildResponsesStreamRequest(messages, config, inputOverride, paramOverrides),
+      ...(tools?.length ? { tools } : {})
+    } as unknown as OpenAI.Responses.ResponseCreateParamsStreaming & { model: string }
 
     const stream = callbacks.signal
         ? await openai.responses.create(responsesConfig, { signal: callbacks.signal })
         : await openai.responses.create(responsesConfig)
+    await this.consumeResponsesStream(stream, config.modelMeta.id, callbacks)
+  }
+
+  protected async consumeResponsesStream(
+    stream: AsyncIterable<any>, modelId: string, callbacks: StreamHandlers, requireCompleted = false
+  ): Promise<void> {
+    let completed = false
     let accumulatedContent = ''
     let accumulatedReasoning = ''
+    let usage: LLMTokenUsage | undefined
     const thinkState = { isInThinkMode: false, buffer: '' }
     const toolCalls = new Map<number, any>()
 
-    for await (const event of stream as any) {
+    for await (const event of stream) {
       if (
         event &&
         typeof event === 'object' &&
         !('type' in event) &&
         typeof event.message === 'string'
       ) {
+        if (requireCompleted) throw Object.assign(new Error('Response failed'), { code: event.code })
         const providerErrorMessage = typeof event.code === 'string'
           ? `${event.code}: ${event.message}`
           : event.message
@@ -585,9 +643,11 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
           break
         }
         case 'response.completed': {
+          completed = true
           const completedResponse = event.response
-          if (!accumulatedContent && completedResponse?.output_text) {
-            accumulatedContent = completedResponse.output_text
+          usage = normalizeResponsesUsage(completedResponse?.usage) ?? usage
+          if (!accumulatedContent) {
+            accumulatedContent = completedResponse?.output_text || this.extractResponsesText(completedResponse?.output)
           }
           if (!accumulatedReasoning) {
             accumulatedReasoning = this.extractResponsesReasoning(completedResponse?.output)
@@ -595,22 +655,33 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
           break
         }
         case 'response.failed': {
+          if (requireCompleted) throw Object.assign(new Error('Response failed'), { code: event.response?.error?.code })
           throw new APIError('Responses API request failed')
         }
+        case 'response.incomplete':
+          if (requireCompleted) throw new Error('chatgptSubscription.incomplete')
+          break
+        case 'error':
+          if (requireCompleted) throw Object.assign(new Error('Response failed'), { code: event.code || event.error?.code })
+          break
         case 'response.error': {
+          if (requireCompleted) throw Object.assign(new Error('Response failed'), { code: event.error?.code })
           throw new APIError(event.error?.message || 'Responses API request failed')
         }
         default:
           break
       }
+      if (requireCompleted && completed) break
     }
 
+    if (requireCompleted && !completed) throw new Error('chatgptSubscription.incomplete')
     await callbacks.onComplete({
       content: accumulatedContent,
       reasoning: accumulatedReasoning || undefined,
       toolCalls: toolCalls.size > 0 ? Array.from(toolCalls.values()) : undefined,
       metadata: {
-        model: config.modelMeta.id
+        model: modelId,
+        ...(usage ? { usage } : {})
       }
     })
   }
@@ -689,13 +760,15 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
       ? response.output_text
       : this.extractResponsesText(response?.output)
     const reasoning = this.extractResponsesReasoning(response?.output)
+    const usage = normalizeResponsesUsage(response?.usage)
 
     return {
       content,
       reasoning: reasoning || undefined,
       toolCalls: this.extractResponsesToolCalls(response?.output),
       metadata: {
-        model: modelId
+        model: modelId,
+        ...(usage ? { usage } : {})
       }
     }
   }
@@ -975,6 +1048,39 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     }
   }
 
+  protected buildResponsesVideoInput(request: VideoUnderstandingRequest) {
+    return [{
+      role: 'user',
+      content: [
+        { type: 'input_text', text: request.prompt },
+        { type: 'input_video', video_url: this.videoUrl(request.video) }
+      ]
+    }]
+  }
+
+  private videoUrl(video: VideoUnderstandingRequest['video']): string {
+    return video.kind === 'url' ? video.url : `data:${video.mimeType};base64,${video.data}`
+  }
+
+  async sendVideoUnderstanding(request: VideoUnderstandingRequest, config: TextModelConfig): Promise<LLMResponse> {
+    const client = this.createOpenAIInstance(config).withOptions({ maxRetries: 0 })
+    if (this.getRequestStyle(config) === 'responses') {
+      return this.sendResponsesMessage(client, [], config, this.buildResponsesVideoInput(request))
+    }
+    const { timeout: _timeout, model: _model, messages: _messages, stream: _stream,
+      responseMimeType: _responseMimeType, ...params } = config.paramOverrides ?? {}
+    // Compatible endpoints extend Chat Completions with video_url.
+    const content = [
+      { type: 'text' as const, text: request.prompt },
+      { type: 'video_url' as const, video_url: { url: this.videoUrl(request.video) } }
+    ]
+    const response = await client.chat.completions.create({
+      ...params, model: config.modelMeta.id,
+      messages: [{ role: 'user', content: content as OpenAI.ChatCompletionContentPart[] }]
+    })
+    return this.parseCompletionResponse(response, config.modelMeta.id)
+  }
+
   protected async doSendImageUnderstanding(
     request: ImageUnderstandingRequest,
     config: TextModelConfig
@@ -1104,6 +1210,9 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         model: config.modelMeta.id,
         messages,
         stream: true,
+        ...(this.shouldIncludeStreamUsage(config, restParams)
+          ? { stream_options: { include_usage: true } }
+          : {}),
         ...restParams
       }
 
@@ -1113,9 +1222,11 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
 
       let accumulatedReasoning = ''
       let accumulatedContent = ''
+      let usage: LLMTokenUsage | undefined
       const thinkState = { isInThinkMode: false, buffer: '' }
 
       for await (const chunk of stream as any) {
+        usage = normalizeChatCompletionUsage(chunk?.usage) ?? usage
         const reasoningContent = chunk.choices?.[0]?.delta?.reasoning_content || ''
         if (reasoningContent) {
           accumulatedReasoning += reasoningContent
@@ -1133,7 +1244,8 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         content: accumulatedContent,
         reasoning: accumulatedReasoning || undefined,
         metadata: {
-          model: config.modelMeta.id
+          model: config.modelMeta.id,
+          ...(usage ? { usage } : {})
         }
       })
     } catch (error) {
@@ -1177,12 +1289,15 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
       reasoning = processed.reasoning || ''
     }
 
+    const usage = normalizeChatCompletionUsage(response.usage)
+
     return {
       content: content,
       reasoning: reasoning || undefined,
       metadata: {
         model: modelId,
-        finishReason: choice.finish_reason || undefined
+        finishReason: choice.finish_reason || undefined,
+        ...(usage ? { usage } : {})
       }
     }
   }
@@ -1195,6 +1310,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     let accumulatedContent = ''
     let accumulatedReasoning = ''
     let finishReason: string | undefined
+    let usage: LLMTokenUsage | undefined
 
     // 按行分割 SSE 数据
     const lines = sseString.split('\n')
@@ -1220,6 +1336,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         }
         try {
           const chunk = JSON.parse(jsonStr)
+          usage = normalizeChatCompletionUsage(chunk?.usage) ?? usage
 
           // 处理推理内容
           const reasoningContent = chunk.choices?.[0]?.delta?.reasoning_content || ''
@@ -1252,12 +1369,14 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         const fallbackReasoning = fallbackJson.choices?.[0]?.message?.reasoning_content || ''
         if (fallbackContent || fallbackReasoning) {
           const processed = this.processThinkTags(fallbackContent)
+          const fallbackUsage = normalizeChatCompletionUsage(fallbackJson.usage)
           return {
             content: processed.content,
             reasoning: fallbackReasoning || processed.reasoning || undefined,
             metadata: {
               model: modelId,
-              finishReason: fallbackJson.choices?.[0]?.finish_reason
+              finishReason: fallbackJson.choices?.[0]?.finish_reason,
+              ...(fallbackUsage ? { usage: fallbackUsage } : {})
             }
           }
         }
@@ -1278,7 +1397,8 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
       reasoning: accumulatedReasoning || processed.reasoning || undefined,
       metadata: {
         model: modelId,
-        finishReason
+        finishReason,
+        ...(usage ? { usage } : {})
       }
     }
   }
@@ -1314,8 +1434,10 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
     let accumulatedContent = ''
     let accumulatedReasoning = ''
     let finishReason: string | undefined
+    let usage: LLMTokenUsage | undefined
 
     for await (const chunk of stream) {
+      usage = normalizeChatCompletionUsage(chunk?.usage) ?? usage
       // 处理推理内容
       const reasoningContent = chunk.choices?.[0]?.delta?.reasoning_content || ''
       if (reasoningContent) {
@@ -1342,7 +1464,8 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
       reasoning: accumulatedReasoning || processed.reasoning || undefined,
       metadata: {
         model: modelId,
-        finishReason
+        finishReason,
+        ...(usage ? { usage } : {})
       }
     }
   }
@@ -1369,25 +1492,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         return
       }
 
-      const formattedMessages = messages.map((msg) => ({
-        role: msg.role,
-        content: msg.content
-      }))
-
-      const {
-        timeout, // 已在createOpenAIInstance中处理
-        model: _paramModel, // 避免覆盖主model
-        messages: _paramMessages, // 避免覆盖主messages
-        stream: _paramStream, // 避免覆盖stream标志
-        ...restParams
-      } = (config.paramOverrides || {}) as any
-
-      const completionConfig: any = {
-        model: config.modelMeta.id,
-        messages: formattedMessages,
-        stream: true, // 流式标志
-        ...restParams // 用户自定义参数
-      }
+      const completionConfig = this.buildChatStreamRequest(messages, config) as OpenAI.Chat.ChatCompletionCreateParamsStreaming
 
       // 直接使用流式响应
       const stream = callbacks.signal
@@ -1397,13 +1502,15 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
       // 累积内容
       let accumulatedReasoning = ''
       let accumulatedContent = ''
+      let usage: LLMTokenUsage | undefined
 
       // think标签状态跟踪
       const thinkState = { isInThinkMode: false, buffer: '' }
 
       for await (const chunk of stream as any) {
+        usage = normalizeChatCompletionUsage(chunk?.usage) ?? usage
         // 处理推理内容（SiliconFlow 等提供商在 delta 中提供 reasoning_content）
-        const reasoningContent = chunk.choices[0]?.delta?.reasoning_content || ''
+        const reasoningContent = chunk.choices?.[0]?.delta?.reasoning_content || ''
         if (reasoningContent) {
           accumulatedReasoning += reasoningContent
 
@@ -1414,7 +1521,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         }
 
         // 处理主要内容
-        const content = chunk.choices[0]?.delta?.content || ''
+        const content = chunk.choices?.[0]?.delta?.content || ''
         if (content) {
           accumulatedContent += content
 
@@ -1428,7 +1535,8 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         content: accumulatedContent,
         reasoning: accumulatedReasoning || undefined,
         metadata: {
-          model: config.modelMeta.id
+          model: config.modelMeta.id,
+          ...(usage ? { usage } : {})
         }
       }
 
@@ -1484,6 +1592,9 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         tools: tools,
         tool_choice: 'auto',
         stream: true,
+        ...(this.shouldIncludeStreamUsage(config, restParams)
+          ? { stream_options: { include_usage: true } }
+          : {}),
         ...restParams
       }
 
@@ -1493,12 +1604,14 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
 
       let accumulatedReasoning = ''
       let accumulatedContent = ''
+      let usage: LLMTokenUsage | undefined
       const toolCalls: any[] = []
       const thinkState = { isInThinkMode: false, buffer: '' }
 
       for await (const chunk of stream as any) {
+        usage = normalizeChatCompletionUsage(chunk?.usage) ?? usage
         // 处理推理内容
-        const reasoningContent = chunk.choices[0]?.delta?.reasoning_content || ''
+        const reasoningContent = chunk.choices?.[0]?.delta?.reasoning_content || ''
         if (reasoningContent) {
           accumulatedReasoning += reasoningContent
           if (callbacks.onReasoningToken) {
@@ -1507,7 +1620,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         }
 
         // 处理工具调用
-        const toolCallDeltas = chunk.choices[0]?.delta?.tool_calls
+        const toolCallDeltas = chunk.choices?.[0]?.delta?.tool_calls
         if (toolCallDeltas) {
           for (const toolCallDelta of toolCallDeltas) {
             if (toolCallDelta.index !== undefined) {
@@ -1551,7 +1664,7 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         }
 
         // 处理主要内容
-        const content = chunk.choices[0]?.delta?.content || ''
+        const content = chunk.choices?.[0]?.delta?.content || ''
         if (content) {
           accumulatedContent += content
           this.processStreamContentWithThinkTags(content, callbacks, thinkState)
@@ -1562,7 +1675,10 @@ export class OpenAIAdapter extends AbstractTextProviderAdapter {
         content: accumulatedContent,
         reasoning: accumulatedReasoning || undefined,
         toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
-        metadata: { model: config.modelMeta.id }
+        metadata: {
+          model: config.modelMeta.id,
+          ...(usage ? { usage } : {})
+        }
       }
 
       await callbacks.onComplete(response)

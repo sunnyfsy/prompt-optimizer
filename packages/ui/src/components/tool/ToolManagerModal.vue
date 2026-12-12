@@ -8,106 +8,58 @@
         :mask-closable="true"
         @update:show="handleVisibilityChange"
     >
-        <!-- 工具列表 -->
+        <template v-if="localTools.length" #header-extra>
+            <span class="tools-count">{{ t('contextEditor.toolsCount', { count: localTools.length }) }}</span>
+        </template>
         <div class="tools-panel">
-            <NEmpty
-                v-if="localTools.length === 0"
-                :description="t('contextEditor.noTools')"
+            <StudioEmptyState
+                v-if="!localTools.length"
+                :icon="UiSettings"
+                :title="t('contextEditor.noTools')"
+                :description="t('contextEditor.toolsEmptyHint')"
             >
-                <template #icon>
-                    <UiSettings :size="48" />
-                </template>
-                <template #extra>
-                    <NButton
-                        @click="addTool"
-                        size="medium"
-                        type="primary"
-                        :disabled="disabled"
-                    >
-                        {{ t('contextEditor.addFirstTool') }}
-                    </NButton>
-                </template>
-            </NEmpty>
+                <NButton type="primary" :disabled="disabled" @click="addTool">
+                    {{ t('contextEditor.addFirstTool') }}
+                </NButton>
+            </StudioEmptyState>
 
-            <NList v-else>
-                <NListItem
-                    v-for="(tool, index) in localTools"
-                    :key="`tool-${index}`"
-                >
-                    <NCard size="small" embedded>
-                        <template #header>
-                            <NSpace justify="space-between" align="center">
-                                <NTag type="primary" size="small">{{
-                                    tool.function.name
-                                }}</NTag>
-                                <NSpace :size="4">
-                                    <NButton
-                                        @click="editTool(index)"
-                                        size="small"
-                                        quaternary
-                                        circle
-                                        :title="t('common.edit')"
-                                        :disabled="disabled"
-                                    >
-                                        <template #icon>
-                                            <UiSquarePen :size="14" />
-                                        </template>
-                                    </NButton>
-                                    <NButton
-                                        @click="deleteTool(index)"
-                                        size="small"
-                                        quaternary
-                                        circle
-                                        type="error"
-                                        :title="t('common.delete')"
-                                        :disabled="disabled"
-                                    >
-                                        <template #icon>
-                                            <UiTrash2 :size="14" />
-                                        </template>
-                                    </NButton>
-                                </NSpace>
-                            </NSpace>
-                        </template>
-
-                        <NText depth="3">{{
-                            tool.function.description ||
-                            t('contextEditor.noDescription')
-                        }}</NText>
-                        <div class="mt-2">
-                            <NTag size="small">{{
-                                t('contextEditor.parametersCount', {
-                                    count: getParametersCount(tool),
-                                })
-                            }}</NTag>
+            <template v-else>
+                <ul class="tool-list">
+                    <li v-for="(tool, index) in localTools" :key="`tool-${index}`" class="tool-card">
+                        <div class="tool-card-header">
+                            <strong class="tool-name">{{ tool.function.name }}</strong>
+                            <span class="tool-parameters">
+                                {{ t('contextEditor.parametersCount', { count: getParametersCount(tool) }) }}
+                            </span>
                         </div>
-                    </NCard>
-                </NListItem>
-            </NList>
-
-            <!-- 添加工具按钮 -->
-            <div v-if="localTools.length > 0" class="mt-4">
-                <NCard size="small" embedded dashed>
-                    <NSpace justify="center">
-                        <NButton
-                            @click="addTool"
-                            size="medium"
-                            dashed
-                            type="primary"
-                            block
-                            :disabled="disabled"
-                        >
-                            <template #icon>
-                                <UiPlus />
-                            </template>
-                            {{ t('contextEditor.addTool') }}
-                        </NButton>
-                    </NSpace>
-                </NCard>
-            </div>
+                        <div class="tool-actions">
+                            <NButton
+                                size="small" quaternary circle
+                                :title="t('common.edit')" :aria-label="t('common.edit')"
+                                :disabled="disabled" @click="editTool(index)"
+                            >
+                                <template #icon><UiSquarePen :size="14" /></template>
+                            </NButton>
+                            <NButton
+                                size="small" quaternary circle type="error" class="tool-delete"
+                                :title="t('common.delete')" :aria-label="t('common.delete')"
+                                :disabled="disabled" @click="deleteTool(index)"
+                            >
+                                <template #icon><UiTrash2 :size="14" /></template>
+                            </NButton>
+                        </div>
+                        <p class="tool-description">
+                            {{ tool.function.description || t('contextEditor.noDescription') }}
+                        </p>
+                    </li>
+                </ul>
+                <NButton block dashed type="primary" :disabled="disabled" @click="addTool">
+                    <template #icon><UiPlus /></template>
+                    {{ t('contextEditor.addTool') }}
+                </NButton>
+            </template>
         </div>
 
-        <!-- 底部操作栏 -->
         <template #action>
             <NSpace justify="end">
                 <NButton @click="handleCancel" :disabled="loading">
@@ -133,9 +85,9 @@
                 ? t('contextEditor.editTool')
                 : t('contextEditor.addTool')
         "
-        style="width: 600px"
+        style="width: min(600px, 95vw)"
     >
-        <NSpace vertical>
+        <div class="tool-editor">
             <!-- 示例提示 -->
             <NAlert
                 v-if="editingIndex === null"
@@ -146,7 +98,7 @@
             </NAlert>
 
             <!-- 基本信息 -->
-            <NCard size="small" :title="t('contextEditor.basicInfo')">
+            <NCard size="small" class="tool-editor-card" :title="t('contextEditor.basicInfo')">
                 <NSpace vertical v-if="editingTool">
                     <NInput
                         v-model:value="editingTool.function.name"
@@ -161,19 +113,21 @@
             </NCard>
 
             <!-- 参数配置 -->
-            <NCard size="small" :title="t('contextEditor.parameters')">
+            <NCard size="small" class="tool-editor-card" :title="t('contextEditor.parameters')">
                 <NInput
                     v-model:value="parametersJson"
                     type="textarea"
                     :autosize="{ minRows: 8, maxRows: 12 }"
                     :placeholder="defaultParametersJson"
-                    style="font-family: ui-monospace, monospace"
+                    class="tool-schema"
+                    :status="jsonError ? 'error' : undefined"
+                    @blur="validateParametersJson"
                 />
-                <NText v-if="jsonError" type="error" class="mt-2">
+                <NText v-if="jsonError" type="error" class="schema-error">
                     {{ t('contextEditor.invalidJson') }}: {{ jsonError }}
                 </NText>
             </NCard>
-        </NSpace>
+        </div>
 
         <template #action>
             <NSpace>
@@ -208,18 +162,14 @@
 
 <script setup lang="ts">
 import { Settings as UiSettings, SquarePen as UiSquarePen, Trash2 as UiTrash2, Plus as UiPlus } from '@lucide/vue'
+import StudioEmptyState from '../common/StudioEmptyState.vue'
 import AdaptiveModal from '../common/AdaptiveModal.vue'
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
-
     NCard,
     NButton,
     NSpace,
-    NTag,
-    NList,
-    NListItem,
-    NEmpty,
     NInput,
     NText,
     NAlert,
@@ -328,19 +278,46 @@ const createEmptyToolTemplate = (): ToolDefinition => ({
     },
 })
 
+const parseParametersJson = (raw: string): { valid: boolean; parsed?: unknown; error: string } => {
+    if (!raw.trim()) {
+        return { valid: true, parsed: defaultParametersObject, error: '' }
+    }
+    try {
+        const parsed = JSON.parse(raw)
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { valid: false, error: t('contextEditor.invalidJson') }
+        }
+        return { valid: true, parsed, error: '' }
+    } catch (e) {
+        return {
+            valid: false,
+            error: e instanceof Error ? e.message : t('contextEditor.invalidJson'),
+        }
+    }
+}
+
+const validateParametersJson = () => {
+    if (!showEditor.value) {
+        jsonError.value = ''
+        return true
+    }
+    const result = parseParametersJson(parametersJson.value)
+    jsonError.value = result.valid ? '' : result.error
+    return result.valid
+}
+
+watch(parametersJson, () => {
+    if (showEditor.value) {
+        validateParametersJson()
+    }
+})
+
 // 工具验证
 const isValidTool = computed(() => {
     if (!editingTool.value) return false
     const name = editingTool.value.function?.name?.trim()
     if (!name) return false
-    try {
-        const parsed = parametersJson.value
-            ? JSON.parse(parametersJson.value)
-            : defaultParametersObject
-        return parsed && typeof parsed === 'object'
-    } catch {
-        return false
-    }
+    return parseParametersJson(parametersJson.value).valid
 })
 
 // 初始化本地副本
@@ -414,34 +391,32 @@ const deleteTool = async (index: number) => {
 
 const saveTool = () => {
     if (!editingTool.value) return
-    try {
-        const parsed = parametersJson.value
-            ? JSON.parse(parametersJson.value)
-            : defaultParametersObject
-        editingTool.value.function.parameters = parsed
-
-        if (editingIndex.value !== null) {
-            localTools.value[editingIndex.value] = editingTool.value
-            emit(
-                'toolChange',
-                [...localTools.value],
-                'update',
-                editingIndex.value
-            )
-        } else {
-            localTools.value.push(editingTool.value)
-            emit(
-                'toolChange',
-                [...localTools.value],
-                'add',
-                localTools.value.length - 1
-            )
-        }
-        closeToolEditor()
-    } catch (e) {
-        jsonError.value =
-            e instanceof Error ? e.message : t('contextEditor.invalidJson')
+    const result = parseParametersJson(parametersJson.value)
+    if (!result.valid) {
+        jsonError.value = result.error
+        return
     }
+    jsonError.value = ''
+    editingTool.value.function.parameters = result.parsed as Record<string, unknown>
+
+    if (editingIndex.value !== null) {
+        localTools.value[editingIndex.value] = editingTool.value
+        emit(
+            'toolChange',
+            [...localTools.value],
+            'update',
+            editingIndex.value
+        )
+    } else {
+        localTools.value.push(editingTool.value)
+        emit(
+            'toolChange',
+            [...localTools.value],
+            'add',
+            localTools.value.length - 1
+        )
+    }
+    closeToolEditor()
 }
 
 const closeToolEditor = () => {
@@ -483,8 +458,81 @@ const syncParametersJsonFromTool = (tool: ToolDefinition | null) => {
 </script>
 
 <style scoped>
+.tools-panel,
+.tool-editor,
+.tool-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-3);
+}
 .tools-panel {
     max-height: 60vh;
     overflow-y: auto;
+    padding: var(--ui-space-1);
+}
+.tool-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.tool-card,
+.tool-editor-card {
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+}
+.tool-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--ui-space-1) var(--ui-space-3);
+    align-items: center;
+    padding: var(--ui-space-3);
+}
+.tool-card-header,
+.tool-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--ui-space-1);
+}
+.tool-card-header {
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+}
+.tool-name {
+    color: var(--ui-text-1);
+    font: 600 var(--ui-text-base)/1.5 var(--ui-font-mono);
+    overflow-wrap: anywhere;
+}
+.tools-count,
+.tool-parameters {
+    color: var(--ui-text-2);
+    font-size: var(--ui-text-xs);
+    font-variant-numeric: tabular-nums;
+}
+.tool-parameters {
+    padding-inline: var(--ui-space-2);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface-muted);
+}
+.tool-description {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--ui-text-2);
+    font-size: var(--ui-text-sm);
+    overflow-wrap: anywhere;
+}
+.tool-actions .tool-delete:hover:enabled {
+    color: var(--ui-error);
+    background: var(--ui-error-soft);
+}
+.tool-schema {
+    background: var(--ui-surface-subtle);
+    font-family: var(--ui-font-mono);
+}
+.schema-error {
+    display: block;
+    margin-top: var(--ui-space-2);
+    color: var(--ui-error);
+    overflow-wrap: anywhere;
 }
 </style>

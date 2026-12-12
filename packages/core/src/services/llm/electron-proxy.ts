@@ -1,4 +1,5 @@
 import type { RuntimeModelSelection } from '../model/runtime-selection';
+import type { TextConnectionTestDraft, VideoUnderstandingRequest } from './types';
 import { runIpcStream } from '../../utils/ipc-stream';
 import { ILLMService, Message, StreamHandlers, LLMResponse, ModelOption, ToolDefinition } from './types';
 import { safeSerializeForIPC } from '../../utils/ipc-serialization';
@@ -19,8 +20,15 @@ export class ElectronLLMProxy implements ILLMService {
     this.electronAPI = window.electronAPI;
   }
 
-  async testConnection(provider: string): Promise<void> {
-    await this.electronAPI.llm.testConnection(provider);
+  async testConnection(
+    provider: string,
+    draft?: TextConnectionTestDraft
+  ): Promise<void> {
+    await this.electronAPI.llm.testConnection(provider, draft && safeSerializeForIPC(draft));
+  }
+
+  async sendVideoUnderstanding(request: VideoUnderstandingRequest, modelKey: string): Promise<LLMResponse> {
+    return this.electronAPI.llm.sendVideoUnderstanding(request, modelKey);
   }
 
   async sendMessage(messages: Message[], provider: string): Promise<string> {
@@ -50,7 +58,7 @@ const adaptedCallbacks = {
       onStart: handlers.onStart,
       onContent: handlers.onToken,  // 映射 onToken -> onContent
       onThinking: handlers.onReasoningToken || (() => {}),  // 映射推理流
-      onFinish: () => handlers.onComplete(),  // 映射完成回调
+      onFinish: (response?: LLMResponse) => handlers.onComplete(response),  // 映射完成回调
       onError: handlers.onError
     };
 
@@ -76,7 +84,7 @@ const adaptedCallbacks = {
       onContent: handlers.onToken,  // 映射 onToken -> onContent
       onThinking: handlers.onReasoningToken || (() => {}),  // 映射推理流
       onToolCall: handlers.onToolCall || (() => {}),  // 🆕 映射工具调用回调
-      onFinish: () => handlers.onComplete(),  // 映射完成回调
+      onFinish: (response?: LLMResponse) => handlers.onComplete(response),  // 映射完成回调
       onError: handlers.onError
     };
 

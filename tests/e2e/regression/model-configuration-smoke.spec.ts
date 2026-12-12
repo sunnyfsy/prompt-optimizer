@@ -1,34 +1,37 @@
 import { test, expect } from '../fixtures'
 
 test.describe('Model configuration smoke', () => {
-  test('first-use model selector opens a manager with switchable text, image, and function tabs', async ({ page }) => {
+  test('first-use model selector opens connections with switchable text, image, video, and function tabs', async ({ page }) => {
     await page.goto('/')
-    await expect(page.locator('[data-testid="workspace"][data-mode="basic-system"]')).toBeVisible({
+    await expect(page.locator('[data-testid="workspace"][data-mode="basic-user"]')).toBeVisible({
       timeout: 45000,
     })
 
-    const modelSelect = page.getByTestId('basic-system-model-select')
-    await expect(modelSelect).toBeVisible()
+    const modelSelect = page.getByTestId('basic-user-model-select')
     await modelSelect.click()
 
     const menu = page.locator('.text-model-menu:visible')
-    await expect(menu.getByRole('status')).toBeVisible()
     await expect(menu.locator('[data-model-choice]')).toHaveCount(0)
-    await menu.getByRole('button', { name: /管理配置|Manage configurations/i }).click()
+    await menu.locator('[data-action]').getByRole('button').click()
 
     const dialog = page.getByTestId('model-manager-dialog')
     await expect(dialog).toBeVisible()
 
-    const tabs = page.getByTestId('model-manager-tabs')
-    const tabItems = tabs.locator('.n-tabs-tab')
-    await expect(tabs).toContainText(/文本模型|Text Models/)
-    await expect(tabs).toContainText(/图像模型|Image Models/)
-    await expect(tabs).toContainText(/功能模型|Function Models/)
+    const connectionName = page.getByTestId('text-model-name')
+    await expect(connectionName).toBeVisible()
+    await page.getByRole('button', { name: /^(取消|Cancel)$/i }).click()
+    await expect(connectionName).toBeHidden()
 
-    for (const tabLabel of [/图像模型|Image Models/, /功能模型|Function Models/, /文本模型|Text Models/]) {
-      const tab = tabItems.filter({ hasText: tabLabel }).first()
-      await tab.click()
-      await expect(tab).toHaveClass(/n-tabs-tab--active/)
+    const tabs = page.getByTestId('model-manager-tabs')
+    const panels = {
+      image: dialog.locator('.image-model-list'),
+      video: page.getByTestId('add-video-model'),
+      function: dialog.getByTestId('function-imageRecognitionModel'),
+      text: dialog.locator('.text-model-manager'),
+    }
+    for (const [name, panel] of Object.entries(panels)) {
+      await tabs.locator(`[data-name="${name}"]`).click()
+      await expect(panel).toBeVisible()
     }
   })
 })

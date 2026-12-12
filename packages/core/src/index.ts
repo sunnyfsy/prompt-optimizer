@@ -41,9 +41,12 @@ export { ElectronHistoryManagerProxy } from './services/history/electron-proxy'
 // 导出LLM服务相关
 export type {
   ILLMService,
+  VideoUnderstandingRequest,
+  VideoUnderstandingSource,
   Message,
   StreamHandlers,
   LLMResponse,
+  LLMTokenUsage,
   ModelInfo,
   ModelOption,
   ITextAdapterRegistry,
@@ -54,6 +57,7 @@ export type {
 } from './services/llm/types'
 export { LLMService, createLLMService } from './services/llm/service'
 export { TextAdapterRegistry, createTextAdapterRegistry } from './services/llm/adapters/registry'
+export { CHATGPT_SUBSCRIPTION_PROVIDER } from './services/llm/adapters/chatgpt-subscription-adapter'
 export {
   CHROME_BUILT_IN_MODEL_ID,
   CHROME_BUILT_IN_AUTO_ENABLE_SOURCE,
@@ -156,6 +160,15 @@ export * from './services/prompt/errors'
 // 导出标准提示词领域模型
 export * from './services/prompt-model'
 
+// 导出视频提示词规格（schema 与容错解析）
+export * from './services/video-model/manager'
+export * from './services/video-model/catalog'
+export * from './services/video/types'
+export * from './services/video/params'
+export * from './services/video/service'
+export * from './services/video/seedance'
+export * from './services/video/session'
+
 // 导出对比服务相关
 export { CompareService, createCompareService } from './services/compare/service'
 export type { ICompareService } from './services/compare/types'
@@ -164,6 +177,10 @@ export * from './services/compare/errors'
 
 // 导出数据管理相关
 export { DataManager, createDataManager } from './services/data/manager'
+export { WorkspaceSessionTransfer } from './services/data/workspace-session-transfer'
+export { createRunArchive } from './services/desktop-runs/archive'
+export { createDesktopRunRepository, DesktopRunRepositoryError, DESKTOP_RUNS_KEY } from './services/desktop-runs/repository'
+export type { DesktopRun, DesktopRunStatus, DesktopRunRepository } from './services/desktop-runs/repository'
 export type { IDataManager } from './services/data/manager'
 export { ElectronDataManagerProxy } from './services/data/electron-proxy'
 
@@ -207,6 +224,9 @@ export { validateCustomModelConfig } from './utils/environment'
 // 导出IPC序列化工具
 export { safeSerializeForIPC, debugIPCSerializability, safeSerializeArgs } from './utils/ipc-serialization'
 export { applyPatchOperationsToText } from './utils/patch-plan'
+export * from './utils/prompt-variables'
+export { VARIABLE_VALIDATION, getVariableNameValidationError, isReservedVariableName } from './utils/variable-validation'
+export type { ReservedVariableName, VariableNameValidationError } from './utils/variable-validation'
 export type { ApplyPatchResult, ApplyPatchReportItem, ApplyPatchStatus } from './utils/patch-plan'
 
 // 导出存储键常量
@@ -218,7 +238,8 @@ export {
   FUNCTION_MODEL_KEYS,
   getModeModelKey,
   ALL_STORAGE_KEYS,
-  ALL_STORAGE_KEYS_ARRAY
+  ALL_STORAGE_KEYS_ARRAY,
+  VIDEO_CREATE_SESSION_KEY
 } from './constants/storage-keys'
 export type {
   CoreServiceKey,
@@ -302,3 +323,13 @@ export * from './services/variable-value-generation/errors'
 export { VariableValueGenerationService, createVariableValueGenerationService } from './services/variable-value-generation/service'
 export * from './services/llm/local-discovery'
 export * from './services/llm/local-service-models'
+
+// Source-bound discovery only: no manager initialization or private model export.
+export * from './services/asset-reader'
+export type * from './services/text-comparison/types'
+export { createComparisonRepository } from './services/text-comparison/repository'
+export type { ComparisonRepository, ComparisonStorage } from './services/text-comparison/repository'
+export { createBrowserBridgeHost } from './services/browser-bridge/session'
+export type { BrowserBridgeHost, BrowserSourceSession } from './services/browser-bridge/session'
+export * from './services/browser-bridge/protocol'
+export { ComparisonRepositoryError } from './services/text-comparison/validation'

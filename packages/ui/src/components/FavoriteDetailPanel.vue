@@ -127,6 +127,7 @@
                       type="button"
                       class="favorite-detail-panel__thumb"
                       :class="{ 'is-active': index === activeImageIndex }"
+                      :aria-pressed="index === activeImageIndex"
                       @click="activeImageIndex = index"
                     >
                       <AppPreviewImage
@@ -170,9 +171,10 @@
                     <NSpace v-if="!isCompact || metadataExpanded" :size="8" wrap>
                       <NTag
                         v-if="category"
-                        :color="category.color ? { color: category.color, textColor: 'white' } : undefined"
+                        class="favorite-detail-panel__category"
                         :bordered="false"
                       >
+                        <span v-if="category.color" class="favorite-detail-panel__category-swatch" :style="{ backgroundColor: category.color }" aria-hidden="true" />
                         {{ category.name }}
                       </NTag>
                       <NTag :bordered="false" :type="getFunctionModeTagType(getNormalizedFunctionMode(favorite))">
@@ -334,9 +336,10 @@
                 <NSpace v-if="!isCompact || metadataExpanded" :size="8" wrap>
                   <NTag
                     v-if="category"
-                    :color="category.color ? { color: category.color, textColor: 'white' } : undefined"
+                    class="favorite-detail-panel__category"
                     :bordered="false"
                   >
+                    <span v-if="category.color" class="favorite-detail-panel__category-swatch" :style="{ backgroundColor: category.color }" aria-hidden="true" />
                     {{ category.name }}
                   </NTag>
                   <NTag :bordered="false" :type="getFunctionModeTagType(getNormalizedFunctionMode(favorite))">
@@ -826,7 +829,7 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--ui-space-3);
 }
 
 .favorite-detail-panel__empty {
@@ -840,13 +843,13 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
 .favorite-detail-panel__action-bar {
   flex: 0 0 auto;
   margin: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--n-border-color) 72%, transparent);
-  background: color-mix(in srgb, var(--n-color) 92%, var(--n-primary-color) 8%);
-  padding: 10px 12px;
-  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  padding: var(--ui-space-2) var(--ui-space-3);
+  border-radius: var(--ui-radius-md);
 }
 
-.favorite-detail-panel__layout-scroll {
+.favorite-detail-panel :deep(.favorite-detail-panel__layout-scroll) {
   min-height: 0;
   flex: 1;
 }
@@ -855,14 +858,14 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 16px;
-  padding-right: 4px;
+  gap: var(--ui-space-4);
+  padding-right: var(--ui-space-1);
 }
 
 .favorite-detail-panel__hero-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(300px, 0.8fr);
-  gap: 16px;
+  gap: var(--ui-space-4);
 }
 
 .favorite-detail-panel--linked-dialog {
@@ -873,7 +876,7 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   flex: none;
 }
 
-.favorite-detail-panel--linked-dialog .favorite-detail-panel__layout-scroll {
+.favorite-detail-panel--linked-dialog :deep(.favorite-detail-panel__layout-scroll) {
   flex: none;
 }
 
@@ -886,7 +889,7 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--ui-space-4);
 }
 
 .favorite-detail-panel__media-card,
@@ -895,26 +898,8 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   min-height: 0;
 }
 
-.favorite-detail-panel__meta-card,
-.favorite-detail-panel__content-card {
-  border-color: color-mix(in srgb, var(--n-border-color) 76%, transparent);
-  box-shadow: none;
-}
-
-.favorite-detail-panel__meta-card {
-  background: color-mix(in srgb, var(--n-color) 90%, var(--n-primary-color) 10%);
-}
-
-.favorite-detail-panel :deep(.n-card-header) {
-  padding: 14px 16px 10px;
-}
-
-.favorite-detail-panel :deep(.n-card__content) {
-  padding: 14px 16px;
-}
-
 .favorite-detail-panel :deep(.n-collapse) {
-  border-radius: 8px;
+  border-radius: var(--ui-radius-md);
 }
 
 .favorite-detail-panel__hero-image {
@@ -922,50 +907,95 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   width: 100%;
   min-height: 260px;
   max-height: 420px;
+  overflow: hidden;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
 }
 
 .favorite-detail-panel--linked-dialog .favorite-detail-panel__hero-image {
   min-height: 360px;
   max-height: min(58vh, 560px);
-  background: var(--n-color-embedded);
 }
 
 .favorite-detail-panel__thumb-grid {
   display: flex;
-  gap: 8px;
+  gap: var(--ui-space-2);
   flex-wrap: wrap;
 }
 
 .favorite-detail-panel__thumb {
   overflow: hidden;
-  border: 1px solid var(--n-border-color);
-  border-radius: 10px;
-  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  padding: 2px;
+  cursor: pointer;
 }
 
 .favorite-detail-panel__thumb.is-active {
-  border-color: var(--n-primary-color);
+  border-color: var(--ui-accent);
+}
+
+.favorite-detail-panel__thumb:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
 }
 
 .favorite-detail-panel__title-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--ui-space-1);
+  overflow-wrap: anywhere;
+  padding-bottom: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-divider);
+  font-size: var(--ui-text-xs);
+}
+
+.favorite-detail-panel__title-block > :last-child:not(:first-child) {
+  color: var(--ui-text-2);
 }
 
 .favorite-detail-panel__title {
-  font-size: 18px;
+  font-size: var(--ui-text-xl);
+  color: var(--ui-text-1);
   line-height: 1.4;
+}
+
+.favorite-detail-panel__category {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-1);
+}
+
+.favorite-detail-panel__category-swatch {
+  display: inline-block;
+  width: 0.6em;
+  height: 0.6em;
+  margin-inline-end: var(--ui-space-1);
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 50%;
 }
 
 .favorite-detail-panel__description {
   display: block;
+  color: var(--ui-text-2);
+  line-height: 1.5;
 }
 
 .favorite-detail-panel__content-shell {
   overflow: hidden;
   min-height: 300px;
-  border-radius: 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+}
+
+.favorite-detail-panel__content-shell :deep(.output-display-core) {
+  background: transparent;
+}
+
+.favorite-detail-panel__content-shell :deep(.output-display-toolbar) {
+  background: var(--ui-surface);
+  border-bottom-color: var(--ui-border);
 }
 
 .favorite-detail-panel__content-shell--compact {
@@ -984,19 +1014,30 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
 .favorite-detail-panel__attachment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 12px;
+  gap: var(--ui-space-3);
 }
 
 .favorite-detail-panel__sections {
   min-height: 0;
-  border: 1px solid color-mix(in srgb, var(--n-border-color) 76%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--n-color) 96%, var(--n-primary-color) 4%);
-  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  padding: var(--ui-space-3);
 }
 
 .favorite-detail-panel__sections :deep(.n-collapse-item:first-child) {
   margin-top: 0;
+}
+
+.favorite-detail-panel__sections :deep(.favorite-reproducibility-display__parameter-row + .favorite-reproducibility-display__parameter-row) {
+  border-top: 1px solid var(--ui-divider);
+  padding-top: var(--ui-space-2);
+}
+
+.favorite-detail-panel__sections :deep(.favorite-reproducibility-display__parameter-key) {
+  background: var(--ui-surface-muted);
+  color: var(--ui-text-2);
+  font-size: var(--ui-text-sm);
 }
 
 @media (max-width: 1023px) {
@@ -1010,13 +1051,13 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
 }
 
 .favorite-detail-panel--compact {
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 .favorite-detail-panel--compact .favorite-detail-panel__action-bar {
   order: 1;
-  padding: 8px 0 0;
-  border-bottom: 0;
-  border-top: 1px solid var(--n-border-color);
+  padding: var(--ui-space-2) 0 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border);
   background: transparent;
 }
 .favorite-detail-panel--compact .favorite-detail-panel__layout {
@@ -1028,7 +1069,7 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   gap: 10px;
 }
 .favorite-detail-panel--compact .favorite-detail-panel__title {
-  font-size: 15px;
+  font-size: var(--ui-text-md);
 }
 .favorite-detail-panel--compact .favorite-detail-panel__hero-image {
   min-height: 0;
@@ -1039,14 +1080,14 @@ const handleApplyExample = (options: { exampleId?: string; exampleIndex: number 
   height: auto;
 }
 .favorite-detail-panel--compact .favorite-detail-panel__sections {
-  padding: 8px;
+  padding: var(--ui-space-2);
 }
-.favorite-detail-panel--compact :deep(.n-card-header) {
+.favorite-detail-panel--compact :deep(.favorite-surface-section > .n-card-header) {
   min-height: 0;
-  padding: 8px 10px;
-  font-size: 13px;
+  padding: var(--ui-space-2) 10px;
+  font-size: var(--ui-text-sm);
 }
-.favorite-detail-panel--compact :deep(.n-card-content) {
+.favorite-detail-panel--compact :deep(.favorite-surface-section:not(.favorite-surface-section--flush) > .n-card-content) {
   padding: 10px;
 }
 </style>

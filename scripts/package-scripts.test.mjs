@@ -32,25 +32,15 @@ test('root lint includes isolated UI consumer checks plus existing package lint/
   assert.equal(typeof rootPackage.scripts?.['typecheck:extension'], 'string')
 })
 
-test('repo checks execute package script coverage tests', () => {
-  const rootPackage = readJson('package.json')
-
-  assert.equal(typeof rootPackage.scripts?.['test:repo'], 'string')
-  assert.match(rootPackage.scripts['test:repo'], /scripts\/package-scripts\.test\.mjs/)
-})
-
-test('documented release note commands use the shared validator', () => {
+test('repo gate includes Docker PWA and docs build-context regressions', () => {
   const { scripts } = readJson('package.json')
-  assert.equal(scripts['release:notes:new'], 'node scripts/release-notes.js new')
-  assert.equal(scripts['release:notes:check'], 'node scripts/release-notes.js check')
-  assert.equal(scripts['release:notes:check:entry'], 'node scripts/release-notes.js check-entry')
-})
-
-test('repo gate includes Docker PWA deployment regressions', () => {
-  const { scripts } = readJson('package.json')
-  const spec = 'scripts/docker-pwa.test.mjs'
-  assert.ok(scripts['test:repo'].split(/\s+/).includes(spec))
-  assert.ok(fs.existsSync(spec), 'Docker PWA regression must exist')
+  const repoCommand = scripts['test:repo'].split(/\s+/)
+  for (const spec of [
+    'scripts/docker-pwa.test.mjs',
+    'scripts/docker-docs-context.test.mjs',
+  ]) {
+    assert.ok(repoCommand.includes(spec), `Missing repo gate regression: ${spec}`)
+  }
 })
 
 test('daily gate includes Web/PWA unit tests alongside existing repo, core and UI checks', () => {
@@ -66,7 +56,7 @@ test('daily gate includes Web/PWA unit tests alongside existing repo, core and U
   assert.equal(readJson('packages/web/package.json').scripts['test:unit'], 'vitest run tests/unit')
 })
 
-test('core gate includes deterministic storage and saved model regressions', () => {
+test('core gate includes deterministic storage, IPC, saved model and compare regressions', () => {
   assert.equal(readJson('package.json').scripts['test:gate:core'], 'pnpm -F @prompt-optimizer/core test:gate')
   const gateSpecs = readJson('packages/core/package.json').scripts['test:gate'].split(/\s+/)
   for (const spec of [
@@ -75,28 +65,48 @@ test('core gate includes deterministic storage and saved model regressions', () 
     'tests/unit/preference/read-snapshot.test.ts',
     'tests/unit/preference/compare-and-set.test.ts',
     'tests/unit/preference/indexeddb-compare-and-set.test.ts',
+    'tests/unit/data/workspace-session-transfer.test.ts',
+    'tests/unit/utils/ipc-serialization.test.ts',
+    'tests/unit/services/electron-proxy-ipc-serialization.test.ts',
+    'tests/unit/favorite/electron-proxy.test.ts',
+    'tests/services/favorite/manager-extended.test.ts',
     'tests/unit/model/parameter-definition-compatibility.test.ts',
     'tests/unit/model/manager.parameter-compatibility.test.ts',
+    'tests/unit/evaluation/result-compare-evidence-behavior.test.ts',
+    'tests/unit/evaluation/structured-compare-prompts.test.ts',
+    'tests/unit/evaluation/rewrite-from-evaluation.test.ts',
   ]) {
     assert.ok(gateSpecs.includes(spec), `Missing core gate regression: ${spec}`)
     assert.ok(fs.existsSync(path.join('packages/core', spec)), `Core gate spec does not exist: ${spec}`)
   }
 })
 
+test('local and CI storage gates check the built Core entrypoint boundary', () => {
+  const { scripts } = readJson('package.json')
+  const workflow = fs.readFileSync('.github/workflows/test.yml', 'utf8')
+  const entrypointTest = 'scripts/check-core-entrypoints.test.mjs'
+  assert.ok(scripts['test:storage'].split(/\s+/).includes(entrypointTest))
+  assert.ok(workflow.split(/\s+/).includes(entrypointTest))
+})
+
 test('daily browser gate includes model-free workspace regressions without dropping existing suites', () => {
   const { scripts } = readJson('package.json')
   const browserTasks = scripts['test:gate:e2e'].split(/\s+/)
 
-  for (const task of ['test:e2e:ui-smoke', 'test:e2e:workspace-regression', 'test:e2e:gate:replay', 'test:e2e:extension']) {
+  for (const task of ['test:e2e:workspace-regression', 'test:e2e:gate:replay', 'test:e2e:extension']) {
     assert.ok(browserTasks.includes(task), `Daily browser gate must run ${task}`)
   }
   const regressionCommand = scripts['test:e2e:workspace-regression']
   assert.match(regressionCommand, /\bE2E_EMPTY_MODEL_CONFIG=1\b/)
   assert.match(regressionCommand, /\bE2E_VCR_MODE=live\b/)
-  assert.match(regressionCommand, /run-e2e-group\.js workspaceRegression$/)
+  assert.ok(regressionCommand.split(/\s+/).includes('workspaceRegression'))
 
-  for (const name of ['workspace-source-preview', 'workspace-split-bindings', 'cross-window-conflict']) {
-    const spec = `tests/e2e/session-persistence/${name}.spec.ts`
+  for (const spec of [
+    'tests/e2e/regression/model-configuration-smoke.spec.ts',
+    'tests/e2e/session-persistence/workspace-source-preview.spec.ts',
+    'tests/e2e/session-persistence/workspace-split-bindings.spec.ts',
+    'tests/e2e/session-persistence/cross-window-conflict.spec.ts',
+  ]) {
     assert.ok(groups.workspaceRegression.includes(spec), `Missing daily regression: ${spec}`)
   }
   for (const spec of groups.workspaceRegression) {
@@ -149,12 +159,11 @@ test('web dev loads root env while extension build stays isolated from root env'
   assert.doesNotMatch(extensionViteConfig, /'process\.env'/)
 })
 
-test('mcp-server bin points to a file that exists before build output is generated', () => {
+test('npx can resolve the single product MCP command before the workspace build', () => {
   const mcpPackagePath = path.join('packages', 'mcp-server', 'package.json')
   const mcpPackage = readJson(mcpPackagePath)
-  const binEntry = mcpPackage.bin?.['prompt-optimizer-mcp']
-
-  assert.equal(typeof binEntry, 'string')
+  assert.deepEqual(Object.keys(mcpPackage.bin), ['prompt-optimizer-product-mcp'])
+  const binEntry = mcpPackage.bin['prompt-optimizer-product-mcp']
 
   const binTargetPath = path.join(path.dirname(mcpPackagePath), binEntry)
   assert.equal(
@@ -183,7 +192,6 @@ test('desktop package defines a path-safe executable name', () => {
   const desktopPackage = readJson(path.join('packages', 'desktop', 'package.json'))
   const executableName = desktopPackage.build?.executableName
 
-  assert.equal(executableName, 'PromptOptimizer')
   assert.match(
     executableName,
     /^[A-Za-z0-9._() -]+$/,

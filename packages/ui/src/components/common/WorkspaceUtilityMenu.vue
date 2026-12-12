@@ -1,7 +1,8 @@
 <template>
   <div
     class="workspace-utility-button-column"
-    :style="triggerStyle"
+    :class="{ 'workspace-utility-button-column--docked': docked }"
+    :style="docked ? undefined : triggerStyle"
   >
     <SourceAssetBadge
       v-if="source"
@@ -121,9 +122,11 @@ import type { SourceAssetRef } from '../../utils/source-asset'
 
 const props = withDefaults(defineProps<{
   compact?: boolean
+  docked?: boolean
   disabled?: boolean
   testId?: string
   source?: SourceAssetRef | null
+  actions?: DropdownOption[]
 }>(), {
   compact: false,
   disabled: false,
@@ -133,6 +136,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   clear: []
+  action: [key: string]
 }>()
 
 const { t } = useI18n()
@@ -174,6 +178,7 @@ const updateTriggerPlacement = () => {
 }
 
 onMounted(() => {
+  if (props.docked) return
   void nextTick(updateTriggerPlacement)
   window.addEventListener('resize', updateTriggerPlacement)
 
@@ -194,6 +199,7 @@ const menuOptions = computed<DropdownOption[]>(() => [
   ...(props.compact && isPromptGardenEnabled.value
     ? [...gardenMenuOptions.value, { type: 'divider' as const, key: 'garden-divider' }]
     : []),
+  ...(props.actions ?? []),
   {
     key: 'clear-content',
     label: t('common.clearContent'),
@@ -239,6 +245,8 @@ const promptGardenImportDialogHint = computed(() =>
 const handleSelect = (key: string) => {
   if (key === 'clear-content') {
     showClearConfirm.value = true
+  } else if (props.actions?.some(action => action.key === key)) {
+    emit('action', key)
   } else if (props.compact) {
     handleGardenSelect(key)
   }
@@ -314,6 +322,12 @@ const handleConfirmPromptGardenImport = async (request: PromptGardenImportReques
 
 .workspace-utility-menu-trigger {
   display: inline-flex;
+}
+
+.workspace-utility-button-column--docked {
+  position: static;
+  flex-direction: row;
+  gap: var(--ui-space-1);
 }
 
 .workspace-utility-button,

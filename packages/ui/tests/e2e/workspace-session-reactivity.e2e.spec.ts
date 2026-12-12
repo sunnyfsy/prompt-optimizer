@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, nextTick, ref } from 'vue'
 import { setActivePinia } from 'pinia'
+import type { AppServices } from '../../src/types/services'
 
 import BasicUserWorkspace from '../../src/components/basic-mode/BasicUserWorkspace.vue'
 import ContextUserWorkspace from '../../src/components/context-mode/ContextUserWorkspace.vue'
@@ -43,7 +44,7 @@ vi.mock('naive-ui', async (importOriginal) => {
 
   const passthrough = (name: string) => defineComponent({
     name,
-    template: `<div class="${name}" v-bind="$attrs"><slot /><slot name="header" /><slot name="footer" /><slot name="icon" /></div>`,
+    template: `<div class="${name}" v-bind="$attrs"><slot /><slot name="header" /><slot name="header-extra" /><slot name="footer" /><slot name="icon" /></div>`,
   })
 
   return {

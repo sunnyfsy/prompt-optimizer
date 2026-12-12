@@ -30,14 +30,14 @@ const createDefaultState = (): GlobalSettingsState => ({
   preferredLanguage: 'zh-CN',
   builtinTemplateLanguage: 'zh-CN',
   functionMode: 'basic',
-  basicSubMode: 'system',
+  basicSubMode: 'user',
   proSubMode: 'variable',
   imageSubMode: 'text2image',
   lastActiveAt: Date.now(),
 })
 
 const isFunctionMode = (value: unknown): value is FunctionMode =>
-  value === 'basic' || value === 'pro' || value === 'image' || value === 'arena'
+  value === 'basic' || value === 'pro' || value === 'image' || value === 'video' || value === 'arena'
 
 const isBasicSubMode = (value: unknown): value is BasicSubMode =>
   value === 'system' || value === 'user'

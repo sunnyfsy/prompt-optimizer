@@ -16,6 +16,7 @@ interface Window {
       // Define the methods for the LLM API proxy
       sendMessage: (messages: any[], provider: string) => Promise<string>;
       sendMessageStructured: (messages: any[], provider: string) => Promise<any>;
+      sendVideoUnderstanding: import('../services/llm/types').ILLMService['sendVideoUnderstanding'];
       sendMessageStream: (
         messages: any[],
         provider: string,
@@ -24,7 +25,7 @@ interface Window {
           onContent?: (content: string) => void;
           onThinking?: (thinking: string) => void;
           onToolCall?: (toolCall: any) => void;
-          onFinish?: () => void;
+          onFinish?: (response?: import("../services/llm/types").LLMResponse) => void;
           onError?: (error: Error) => void;
         },
         selection?: import("../services/model/runtime-selection").RuntimeModelSelection
@@ -38,11 +39,11 @@ interface Window {
           onContent?: (content: string) => void;
           onThinking?: (thinking: string) => void;
           onToolCall?: (toolCall: any) => void;
-          onFinish?: () => void;
+          onFinish?: (response?: import("../services/llm/types").LLMResponse) => void;
           onError?: (error: Error) => void;
         }
       ) => Promise<void>;
-      testConnection: (provider: string) => Promise<void>;
+      testConnection: import('../services/llm/types').ILLMService['testConnection'];
       fetchModelList: (provider: string, customConfig?: any) => Promise<Array<{value: string, label: string}>>;
     };
     model: {

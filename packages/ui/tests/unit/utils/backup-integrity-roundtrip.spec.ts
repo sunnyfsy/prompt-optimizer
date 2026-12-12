@@ -5,7 +5,9 @@ import '../../../../core/node_modules/fake-indexeddb/auto/index.mjs'
 import { DataManager } from '../../../../core/src/services/data/manager'
 import { FavoriteManager } from '../../../../core/src/services/favorite/manager'
 import { HistoryManager } from '../../../../core/src/services/history/manager'
+import { getDefaultTextModels } from '../../../../core/src/services/model/defaults'
 import { ModelManager } from '../../../../core/src/services/model/manager'
+import { getDefaultImageModels } from '../../../../core/src/services/image-model/defaults'
 import { ImageModelManager } from '../../../../core/src/services/image-model/manager'
 import { createImageAdapterRegistry } from '../../../../core/src/services/image/adapters/registry'
 import { ImageStorageService } from '../../../../core/src/services/image/storage'
@@ -61,17 +63,18 @@ const objectStore = (): RemoteObjectStore => {
 }
 
 describe('full backup integrity with real services', () => {
-  it.each(['zip', 'remote'] as const)('restores seven workspaces, identities, variables, tools, models and image bytes through %s', async route => {
+  it.each(['zip', 'remote'] as const)('restores all workspaces, identities, variables, tools, models and image bytes through %s', async route => {
     const source = await createServices()
     const target = await createServices()
     const tokenKey = 'prompt-optimizer:google-drive-token:backup-boundary-test'
     const privateToken = 'private-oauth-token-must-stay-local'
     localStorage.setItem(tokenKey, JSON.stringify({ accessToken: privateToken, expiresAt: Date.now() + 3600_000 }))
     try {
-      const baseModel = (await source.models.exportData()).find(model => model.providerId === 'openai')!
+      const readEmptyEnv = () => ''
+      const baseModel = getDefaultTextModels(undefined, readEmptyEnv).openai
       await source.models.addModel('audit-text', { ...baseModel, id: 'audit-text', name: 'Audit text', enabled: true,
         connectionConfig: { ...baseModel.connectionConfig, apiKey: 'sample-only-text-key' } })
-      const baseImageModel = (await source.imageModels.exportData()).find(model => model.providerId === 'openai')!
+      const baseImageModel = getDefaultImageModels(undefined, readEmptyEnv)['image-openai-gpt']
       await source.imageModels.addConfig({ ...baseImageModel, id: 'audit-image', name: 'Audit image', enabled: true,
         connectionConfig: { ...baseImageModel.connectionConfig, apiKey: 'sample-only-image-key' } })
       await source.templates.saveTemplate({ id: 'audit-template', name: 'Audit template', content: 'Use {{globalSubject}}',
@@ -100,7 +103,8 @@ describe('full backup integrity with real services', () => {
       const asset = originalFirst.metadata!.promptAsset
       const snapshots = new Map<string, Record<string, unknown>>()
       for (const mode of LEGACY_SESSION_SUB_MODE_KEYS) {
-        const snapshot = mode === 'arena' ? { ...createArenaState(), prompt: 'Arena draft', images: [{ id: 'session-input', _type: 'image-ref' }] } : {
+        const snapshot = mode === 'video-create' ? { originalPrompt: 'rain', optimizedPrompt: 'a slow pan through rain',
+          images: [{ id: 'session-input', _type: 'image-ref', role: 'style', name: 'rain.png' }] } : mode === 'arena' ? { ...createArenaState(), prompt: 'Arena draft', images: [{ id: 'session-input', _type: 'image-ref' }] } : {
           ...(mode === 'pro-multi' ? { conversationMessagesSnapshot: messages, selectedMessageId: 'context-message', messageChainMap: { 'context-message': 'audit-chain' } }
             : mode.startsWith('image-') ? { originalPrompt: `original ${mode}` } : { prompt: `draft ${mode}`, testContent: 'test input' }),
           optimizedPrompt: `optimized ${mode}\nlast line`, reasoning: 'reasoning', chainId: 'audit-chain', versionId: 'audit-record',

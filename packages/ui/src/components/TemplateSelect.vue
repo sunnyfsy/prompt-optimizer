@@ -11,7 +11,7 @@
   >
     <template #empty>
       <NSpace vertical align="center" class="py-4">
-        <NText class="text-center text-gray-500">{{ t('template.noAvailableTemplates') }}</NText>
+        <NText depth="3" class="text-center">{{ t('template.noAvailableTemplates') }}</NText>
         <NButton 
           type="tertiary" 
           size="small" 
@@ -51,7 +51,7 @@ const props = defineProps({
     type: String as () => TemplateType,
     required: true,
     validator: (value: string): boolean => (
-      ['optimize', 'userOptimize', 'text2imageOptimize', 'image2imageOptimize', 'multiimageOptimize', 'imageIterate', 'iterate', 'conversationMessageOptimize', 'contextUserOptimize', 'contextIterate'] as string[]
+      ['optimize', 'userOptimize', 'text2imageOptimize', 'image2imageOptimize', 'multiimageOptimize', 'videoOptimize', 'videoIterate', 'imageIterate', 'iterate', 'conversationMessageOptimize', 'contextUserOptimize', 'contextIterate'] as string[]
     ).includes(value)
   },
   optimizationMode: {

@@ -13,6 +13,8 @@ export const CORE_SERVICE_KEYS = {
   PROMPT_HISTORY: "prompt_history", // 提示词历史记录存储键
 } as const;
 
+export const VIDEO_CREATE_SESSION_KEY = 'session/v1/video-create';
+
 // UI设置相关
 export const UI_SETTINGS_KEYS = {
   THEME_ID: "app:settings:ui:theme-id",
@@ -54,6 +56,7 @@ export const FUNCTION_MODEL_KEYS = {
   EVALUATION_MODEL: "app:function-model:evaluation-model",
   // 全局图片识别模型
   IMAGE_RECOGNITION_MODEL: "app:function-model:image-recognition-model",
+  VIDEO_UNDERSTANDING_MODEL: "app:function-model:video-understanding-model",
 } as const;
 
 /**

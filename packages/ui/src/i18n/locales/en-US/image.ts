@@ -35,11 +35,19 @@ const messages = {
       "multiImageMinHint": "Add one more image to start multi-image generation",
       "multiImageReadyHint": "Upload at least two images before starting multi-image generation",
       "selectImage": "Select",
+      "replaceImage": "Replace",
+      "replaceImageAriaLabel": "Replace image",
+      "requestSize": "{count} images · estimated API upload {size}",
+      "requestSizeWillCompress": "{count} images · estimated API upload {size} · will be compressed to about {limit} before optimization",
       "optimizeTemplate": "Optimization Template",
       "templatePlaceholder": "Please select template",
       "textModel": "Text Model",
       "modelPlaceholder": "Select model",
       "optimizing": "Optimizing...",
+      "cancelOptimization": "Cancel optimization",
+      "optimizationCancelled": "Optimization cancelled",
+      "firstTokenTimeout": "The model returned no content within 90 seconds. Check the network and model capabilities, then retry.",
+      "totalTimeout": "Optimization exceeded 3 minutes and was stopped. Any partial output has been kept.",
       "optimizePrompt": "Optimize Prompt",
       "extractFromImage": "Reference Image",
       "extracting": "Extracting",
@@ -48,10 +56,13 @@ const messages = {
       "extractFailed": "Image extraction failed"
     },
     "referenceImage": {
+      "pickHint": "Choose, drop, or paste a reference image",
+      "analyzing": "Analyzing the reference image…",
+      "generate": "Generate prompt",
       "replicateAction": "Replicate",
-      "replicateActionDescription": "Ignore the current prompt and infer a reusable prompt from the reference image",
+      "replicateActionDescription": "Generate a reusable prompt from the reference image and replace the current prompt",
       "styleLearnAction": "Style Learn",
-      "styleLearnActionDescription": "Keep the current subject and learn the style, composition, and color language from the image",
+      "styleLearnActionDescription": "Keep the current subject, blend in the reference image's style, composition, and color, and update the current prompt",
       "styleLearnDisabledHint": "Enter what you want to generate first",
       "processingStatus": "Processing",
       "readyStatus": "Ready",
@@ -62,7 +73,7 @@ const messages = {
       "variablePreview": "Extracted Variables",
       "noVariables": "No variables have been extracted yet",
       "applyToPrompt": "Apply To Current Prompt",
-      "applySuccess": "Inserted into the current prompt"
+      "applySuccess": "Updated the current prompt"
     },
     "generation": {
       "imageModel": "Image Model",
@@ -73,7 +84,7 @@ const messages = {
       "processing": "Processing",
       "validationFailed": "The selected config/model does not support this operation",
       "generateFailed": "Image generation failed",
-      "missingRequiredFields": "Please select an image model and enter a valid prompt",
+      "missingRequiredFields": "Please select an image model (add one in Model Connections → Image) and enter a valid prompt",
       "missingVariables": "Missing or empty variables: {vars}",
       "forbiddenTemplateSyntax": "Unescaped Mustache syntax (e.g. triple braces or ampersand tags) is not supported. Please use normal variable placeholders.",
       "inputImageRequired": "Please upload an input image (required for image-to-image)",
@@ -93,16 +104,21 @@ const messages = {
       "textOutput": "Text output",
       "noOriginalResult": "No original result",
       "noOptimizedResult": "No optimized result",
-      "noGenerationResult": "No generation result"
+      "noGenerationResult": "No generation result",
+      "noImageModelTitle": "No image model configured",
+      "noImageModelDescription": "Image generation requires an image model configured separately from text models.",
+      "configureImageModel": "Configure Image Model"
     },
     "upload": {
       "title": "Upload Reference Image",
       "dragText": "Click or drag to upload image",
+      "dropToUpload": "Drop to upload",
       "fileRequirements": "Supports PNG/JPEG up to 50MB; large images are prepared automatically",
       "uploadFailed": "Upload failed",
       "uploadSuccess": "Upload success",
       "preparedSuccess": "Image prepared for model compatibility: {before} → {after}",
       "preparedBatchSuccess": "Prepared {count} images for model compatibility",
+      "batchBudgetApplied": "Reference images compressed for this request. Estimated upload is {size}.",
       "processingFailed": "Image preparation failed. Please try a smaller image.",
       "confirmTitle": "Confirm image processing",
       "confirmDescription": "To meet model input limits, {count} image(s) will be resized or re-encoded. The resulting file size may increase slightly.",
@@ -136,8 +152,8 @@ const messages = {
         "placeholder": "Please enter configuration name"
       },
       "displayName": {
-        "label": "Display Name",
-        "placeholder": "Please enter display name"
+        "label": "Connection name",
+        "placeholder": "Enter a connection name"
       },
       "enabled": {
         "label": "Enable Status"
@@ -195,7 +211,7 @@ const messages = {
       }
     },
     "model": {
-      "section": "Model Configuration",
+      "section": "Default model",
       "label": "Model",
       "placeholder": "Please select model",
       "loading": "Loading models...",
@@ -209,8 +225,8 @@ const messages = {
       "selectRequired": "Please select a model to test",
       "count": "{count} models",
       "capabilities": "Capabilities",
-      "empty": "No image model configurations",
-      "addFirst": "Add First Image Model",
+      "empty": "No image connections yet. Add one in Model Connections → Image",
+      "addFirst": "Add Image Connection",
       "staticLoaded": "Static models loaded",
       "noStaticModels": "No static models",
       "staticLoadFailed": "Failed to load static models",
@@ -235,7 +251,7 @@ const messages = {
     "params": {
       "outputFormat": {
         "label": "Output Format",
-        "description": "Generate a PNG image by default, or choose an animated GIF",
+        "description": "Choose an output format or use the model default",
         "png": "PNG image",
         "gif": "Animated GIF"
       },

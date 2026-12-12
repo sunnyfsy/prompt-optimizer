@@ -29,8 +29,11 @@ console.info('[prompt-optimizer/runtime]', {
   electron: process.versions.electron,
 });
 
-const { app, BrowserWindow, ipcMain, shell, session, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, session, Menu, nativeImage, dialog, safeStorage } = require('electron');
+const { ChatGPTSubscription } = require('./config/chatgpt-subscription');
+const { ChatGPTSessionStore } = require('./config/chatgpt-session-store');
 const { autoUpdater } = require('electron-updater');
+const { createShutdownController, createWillQuitStorageCloser, requestWorkspaceSave } = require('./config/shutdown');
 const {
   buildReleaseUrl,
   resolveUpdateRepositoryConfig,
@@ -58,8 +61,12 @@ const {
   applyPageZoomAction,
   getPageZoomActionFromDirection,
 } = require('./config/page-zoom');
+const { showStorageStartupErrorDialog } = require('./config/storage-startup-error');
 const { setupRemoteStorageHandlers } = require('./remote-storage');
 const path = require('path');
+const { pathToFileURL } = require('node:url');
+const desktopDevUrl = 'http://localhost:18181/';
+const webDistPath = path.join(__dirname, 'web-dist/index.html');
 
 // 确定正确的配置文件路径
 // 在生产环境中，优先从exe所在目录查找.env.local文件
@@ -82,6 +89,8 @@ require('dotenv').config({ path: envPath });
 const {
   PreferenceService,
   createModelManager,
+  TextAdapterRegistry,
+  createVideoService,
   createTemplateManager,
   createHistoryManager,
   createLLMService,
@@ -95,7 +104,6 @@ const {
   createContextRepo,
   FavoriteManager,
   safeSerializeForIPC,
-  FileStorageProvider,
   runStorageStartupSafetyCheck,
   writeStartupRepairReport,
   // 导入共享的环境变量扫描常量
@@ -103,6 +111,11 @@ const {
   SUFFIX_PATTERN,
   MAX_SUFFIX_LENGTH,
 } = require('@prompt-optimizer/core');
+const {
+  openDesktopStorage,
+  DESKTOP_DATABASE_FILENAME,
+  DESKTOP_STORAGE_WAL_UNSUPPORTED_REASON,
+} = require('@prompt-optimizer/core/node');
 const { createElectronImageInputConverter } = require('./config/image-input-normalizer');
 const convertImageInputWithElectronNativeImage = createElectronImageInputConverter(nativeImage);
 
@@ -112,11 +125,12 @@ const convertImageInputWithElectronNativeImage = createElectronImageInputConvert
  *
  * 这个函数解决的是IPC序列化问题，与存储层的数据一致性问题是不同的：
  * - IPC问题：Vue响应式对象无法被Electron序列化传递
- * - 存储问题：FileStorageProvider的数据一致性和恢复机制
+ * - 存储问题：SQLite事务的数据一致性和恢复机制
  */
 const safeSerialize = safeSerializeForIPC;
 
 let mainWindow;
+let chatgptSubscription;
 let networkSettingsStore;
 let modelNetwork;
 let networkRestarting = false;
@@ -189,24 +203,47 @@ function getContextMenuLabels(locale) {
   const normalized = normalizeUiLocale(locale) || 'en-US';
   return CONTEXT_MENU_LABELS[normalized] || CONTEXT_MENU_LABELS['en-US'];
 }
-let isQuitting = false; // 防止重复保存数据的标志
-let isUpdaterQuitting = false; // 标识是否为更新安装退出，跳过数据保存
-let forceQuitTimer = null; // 强制退出定时器
-const MAX_SAVE_TIME = 5000; // 最大保存时间：5秒
-let emergencyExitTimer = null; // 应急退出定时器
-const EMERGENCY_EXIT_TIME = 10000; // 应急退出时间：10秒
+let isUpdaterQuitting = false;
 
-// 应急退出机制：无论如何都要在10秒内退出
-function setupEmergencyExit() {
-  if (emergencyExitTimer) {
-    clearTimeout(emergencyExitTimer);
+const UNSAVED_WORKSPACE_DIALOG = {
+  'en-US': {
+    message: 'Workspace or application data could not be saved.',
+    buttons: ['Keep open', 'Exit anyway'],
+  },
+  'zh-CN': {
+    message: '工作区或应用数据保存失败。',
+    buttons: ['保持打开', '仍然退出'],
+  },
+  'zh-TW': {
+    message: '工作區或應用程式資料儲存失敗。',
+    buttons: ['保持開啟', '仍然結束'],
+  },
+};
+
+async function saveBeforeExit(win) {
+  try {
+    await requestWorkspaceSave(ipcMain, win, 5000);
+  } finally {
+    await storageProvider?.flush();
   }
-
-  emergencyExitTimer = setTimeout(() => {
-    console.error('[DESKTOP] EMERGENCY EXIT: Force terminating process after 10 seconds');
-    process.exit(1); // 强制终止进程
-  }, EMERGENCY_EXIT_TIME);
 }
+
+const shutdown = createShutdownController({
+  app,
+  getWindow: () => mainWindow,
+  isInstallingUpdate: () => isUpdaterQuitting,
+  save: saveBeforeExit,
+  confirmDiscard: async (win) => {
+    const options = {
+      type: 'warning', defaultId: 0, cancelId: 0,
+      ...UNSAVED_WORKSPACE_DIALOG[getCurrentUiLocale()],
+    };
+    const result = win && !win.isDestroyed()
+      ? await dialog.showMessageBox(win, options)
+      : await dialog.showMessageBox(options);
+    return result.response === 1;
+  },
+});
 
 // === System Proxy → Undici Global Dispatcher (A1 方案) ===
 // 说明：在主进程中尽量早地设置 undici 全局代理分发器，使 Node/SDK 请求复用系统代理。
@@ -306,6 +343,7 @@ function setupPreferenceHandlers() {
   ipcMain.handle('preference-set', async (event, key, value) => {
     try {
       await preferenceService.set(key, value);
+      if (key.startsWith('session/')) await storageProvider.flush();
       return createSuccessResponse(null);
     } catch (error) {
       return createErrorResponse(error);
@@ -388,32 +426,6 @@ function setupPreferenceHandlers() {
       return createErrorResponse(error);
     }
   });
-}
-
-// 构建注入到渲染进程的运行时配置脚本（双份键：带前缀与不带前缀）
-function buildRuntimeConfigScriptFromEnv() {
-  try {
-    const entries = Object.entries(process.env)
-      .filter(([k, v]) => k.startsWith('VITE_') && v !== undefined && v !== null && String(v).length > 0);
-
-    const props = [];
-    for (const [k, v] of entries) {
-      const val = String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      const noPrefix = k.replace(/^VITE_/, '');
-      props.push([noPrefix, val]);
-      props.push([k, val]);
-    }
-
-    const body = props.map(([key, val]) => `  ${key}: "${val}"`).join(',\n');
-
-    return `// Injected by Electron main process\n`
-      + `window.runtime_config = Object.assign({}, (window.runtime_config || {}), {\n`
-      + `${body}\n`
-      + `});\n`
-      + `console.log('[Main Process] runtime_config injected with ${entries.length} VITE_* vars (dual keys)');\n`;
-  } catch (e) {
-    return `console.warn('[Main Process] Failed to build runtime_config:', ${JSON.stringify(String(e))});`;
-  }
 }
 
 function createWindow() {
@@ -528,11 +540,10 @@ function createWindow() {
   // In development, we can point to the vite dev server
   if (process.env.NODE_ENV === 'development') {
     console.log('[Main Process] Running in development mode, loading from Vite dev server');
-    mainWindow.loadURL('http://localhost:18181');
+    mainWindow.loadURL(desktopDevUrl);
     mainWindow.webContents.openDevTools();
   } else {
     // In production, load the built file from the web package
-    const webDistPath = path.join(__dirname, 'web-dist/index.html');
     console.log('[Main Process] Loading web app from:', webDistPath);
     if (require('fs').existsSync(webDistPath)) {
       mainWindow.loadFile(webDistPath);
@@ -542,54 +553,11 @@ function createWindow() {
     }
   }
 
-  // 窗口关闭前保存数据
-  mainWindow.on('close', async (event) => {
-    // 如果是更新安装退出，直接关闭窗口，不保存数据
-    if (isUpdaterQuitting) {
-      console.log('[DESKTOP] Updater quit detected, skipping data save');
-      return;
-    }
-
-    if (!isQuitting && storageProvider && typeof storageProvider.flush === 'function') {
-      event.preventDefault(); // 阻止立即关闭
-      isQuitting = true; // 设置退出标志
-
-      // 启动应急退出机制
-      setupEmergencyExit();
-
-      // 设置强制退出定时器，确保程序不会卡住
-      forceQuitTimer = setTimeout(() => {
-        console.warn('[DESKTOP] Force closing window due to timeout');
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.destroy();
-        }
-      }, MAX_SAVE_TIME);
-
-      try {
-        console.log('[DESKTOP] Saving data before window close...');
-        await Promise.race([
-          storageProvider.flush(),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Save timeout')), MAX_SAVE_TIME - 1000)
-          )
-        ]);
-        console.log('[DESKTOP] Data saved successfully');
-      } catch (error) {
-        console.error('[DESKTOP] Failed to save data before close:', error);
-      } finally {
-        if (forceQuitTimer) {
-          clearTimeout(forceQuitTimer);
-          forceQuitTimer = null;
-        }
-        if (emergencyExitTimer) {
-          clearTimeout(emergencyExitTimer);
-          emergencyExitTimer = null;
-        }
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.destroy();
-        }
-      }
-    }
+  shutdown.resetApproval();
+  mainWindow.on('close', shutdown.onClose);
+  mainWindow.webContents.on('will-prevent-unload', () => {
+    shutdown.resetApproval();
+    isUpdaterQuitting = false;
   });
 
   // Emitted when the window is closed.
@@ -600,6 +568,7 @@ function createWindow() {
 }
 
 async function initializeServices() {
+  let startupStage = 'storage';
   try {
     console.log('[Main Process] Initializing core services...');
     
@@ -662,19 +631,29 @@ async function initializeServices() {
       console.warn('[Main Process]   VITE_CUSTOM_API_KEY_claude=your_claude_key npm start');
     }
     
-    console.log('[DESKTOP] Creating file storage provider for desktop environment');
+    console.log('[DESKTOP] Opening SQLite storage for desktop environment');
 
     // 使用标准用户数据目录，支持自动更新
     const userDataPath = app.getPath('userData');
     console.log('[DESKTOP] Using standard user data directory for auto-update compatibility:', userDataPath);
-    storageProvider = new FileStorageProvider(userDataPath);
+    // Do not expose services until the copy, verification and migration marker commit together.
+    const openedStorage = await openDesktopStorage(userDataPath);
+    storageProvider = openedStorage.provider;
+    startupStage = 'services';
+    console.log('[DESKTOP] Storage ready:', openedStorage.migration);
     const startupRepairReport = await runStorageStartupSafetyCheck(storageProvider);
     await writeStartupRepairReport(storageProvider, startupRepairReport);
     
     await initializePreferenceService(storageProvider);
     
     console.log('[DESKTOP] Creating model manager...');
-    modelManager = createModelManager(storageProvider);
+    chatgptSubscription = new ChatGPTSubscription({
+      store: new ChatGPTSessionStore(userDataPath, safeStorage),
+      openBrowser: url => shell.openExternal(url),
+      syncModels: (ref, models) => modelManager.syncSubscriptionModels(ref, models),
+    });
+    const textRegistry = new TextAdapterRegistry(chatgptSubscription);
+    modelManager = createModelManager(storageProvider, textRegistry);
     
     console.log('[DESKTOP] Creating template language service...');
     templateLanguageService = createTemplateLanguageService(preferenceService);
@@ -690,6 +669,11 @@ async function initializeServices() {
     
     console.log('[DESKTOP] Initializing model manager...');
     await modelManager.ensureInitialized();
+    try {
+      await chatgptSubscription.restore();
+    } catch {
+      console.warn('[Desktop] ChatGPT subscription could not be restored.');
+    }
     // 图像模型管理器
     console.log('[DESKTOP] Creating image model manager...');
     imageAdapterRegistry = createImageAdapterRegistry();
@@ -712,10 +696,11 @@ async function initializeServices() {
     undici.setGlobalDispatcher(modelNetwork);
 
     console.log('[DESKTOP] Creating LLM service...');
-    llmService = createLLMService(modelManager);
+    llmService = createLLMService(modelManager, textRegistry);
 
     console.log('[DESKTOP] Creating image understanding service...');
     imageUnderstandingService = createImageUnderstandingService({
+      registry: textRegistry,
       imageInputConverter: convertImageInputWithElectronNativeImage,
     });
 
@@ -747,11 +732,35 @@ async function initializeServices() {
   } catch (error) {
     console.error('[Main Process] Failed to initialize core services:', error);
     console.error('[Main Process] Error details:', error.stack);
+    try {
+      let userDataPath = '';
+      try {
+        userDataPath = app.getPath('userData');
+      } catch (_) {}
+      await showStorageStartupErrorDialog({
+        dialog,
+        shell,
+        error,
+        locale: getCurrentUiLocale(),
+        userDataPath,
+        stage: startupStage,
+        walUnsupportedReason: DESKTOP_STORAGE_WAL_UNSUPPORTED_REASON,
+      });
+    } catch (dialogError) {
+      console.error('[Main Process] Failed to display startup error dialog:', dialogError);
+    }
     return false;
   }
 }
 
 // --- IPC Response Helpers ---
+// The renderer waits for this ordered event before releasing its per-stream listeners.
+function endModelStream(sender, streamId, reply) {
+  if (sender.isDestroyed()) return reply;
+  sender.send(`stream-end-${streamId}`);
+  return { ...reply, streamEnded: true };
+}
+
 function createSuccessResponse(data) {
   return { success: true, data };
 }
@@ -939,9 +948,32 @@ function setupIPC() {
   });
   
   // LLM Service handlers
-  ipcMain.handle('llm-testConnection', withModelNetwork(async (event, provider) => {
+  ipcMain.handle('chatgpt-subscription', withModelNetwork(async (event, action, newAccount) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+      return createErrorResponse(new Error('chatgptSubscription.authorizationFailed'));
+    }
     try {
-      await llmService.testConnection(provider);
+      let result;
+      switch (action) {
+        case 'status': result = await chatgptSubscription.status(); break;
+        case 'connect': result = await chatgptSubscription.connect(newAccount === true); break;
+        case 'cancel': chatgptSubscription.cancel(); break;
+        case 'refresh': result = await chatgptSubscription.refresh(); break;
+        case 'disconnect': result = await chatgptSubscription.disconnect(); break;
+        case 'acknowledge': result = await chatgptSubscription.acknowledge(); break;
+        case 'manageUsage': await shell.openExternal('https://chatgpt.com/settings/usage'); break;
+        default: throw new Error('chatgptSubscription.authorizationFailed');
+      }
+      return createSuccessResponse(result);
+    } catch (error) {
+      const code = /^chatgptSubscription\.[A-Za-z]+$/.test(error?.message) ? error.message : 'chatgptSubscription.authorizationFailed';
+      return createErrorResponse(Object.assign(new Error(code), { code }));
+    }
+  }));
+
+  ipcMain.handle('llm-testConnection', withModelNetwork(async (event, provider, draft) => {
+    try {
+      await llmService.testConnection(provider, draft);
       return createSuccessResponse(null);
     } catch (error) {
       return createErrorResponse(error);
@@ -963,6 +995,15 @@ function setupIPC() {
       return createSuccessResponse(result);
     } catch (error) {
       return createErrorResponse(error);
+    }
+  }));
+
+  ipcMain.handle('llm-sendVideoUnderstanding', withModelNetwork(async (_event, request, modelKey) => {
+    try {
+      return createSuccessResponse(await llmService.sendVideoUnderstanding(request, modelKey));
+    } catch (error) {
+      // A provider may include submitted media in the SDK error object.
+      return { success: false, error: normalizeIpcError(error) };
     }
   }));
 
@@ -1017,9 +1058,9 @@ function setupIPC() {
             event.sender.send(`stream-thinking-${streamId}`, thinking);
           }
         },
-        onComplete: () => {
+        onComplete: (response) => {
           if (!event.sender.isDestroyed()) {
-            event.sender.send(`stream-finish-${streamId}`);
+            event.sender.send(`stream-finish-${streamId}`, response !== undefined ? safeSerialize(response) : undefined);
           }
         },
         onError: (error) => {
@@ -1030,9 +1071,9 @@ function setupIPC() {
       };
 
       await llmService.sendMessageStream(messages, provider, callbacks, selection);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     } finally { lease.release(); }
   }));
 
@@ -1057,9 +1098,9 @@ function setupIPC() {
             event.sender.send(`stream-tool-call-${streamId}`, toolCall);
           }
         },
-        onComplete: () => {
+        onComplete: (response) => {
           if (!event.sender.isDestroyed()) {
-            event.sender.send(`stream-finish-${streamId}`);
+            event.sender.send(`stream-finish-${streamId}`, response !== undefined ? safeSerialize(response) : undefined);
           }
         },
         onError: (error) => {
@@ -1070,9 +1111,9 @@ function setupIPC() {
       };
 
       await llmService.sendMessageStreamWithTools(messages, provider, tools, callbacks);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     } finally { lease.release(); }
   }));
 
@@ -1157,11 +1198,11 @@ function setupIPC() {
         sender.send(`stream-tool-call-${streamId}`, toolCall);
       }
     },
-    onComplete: () => {
+    onComplete: (response) => {
       lease.release();
       lease.signal.throwIfAborted();
       if (!sender.isDestroyed()) {
-        sender.send(`stream-finish-${streamId}`);
+        sender.send(`stream-finish-${streamId}`, response !== undefined ? safeSerialize(response) : undefined);
       }
     },
     onError: (error) => {
@@ -1177,10 +1218,10 @@ function setupIPC() {
     const streamHandlers = createIpcStreamHandlers(event.sender, streamId);
     try {
       await promptService.optimizePromptStream(request, streamHandlers);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
       streamHandlers.onError(error);
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     }
   }));
 
@@ -1188,10 +1229,10 @@ function setupIPC() {
     const streamHandlers = createIpcStreamHandlers(event.sender, streamId);
     try {
       await promptService.optimizeMessageStream(request, streamHandlers);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
       streamHandlers.onError(error);
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     }
   }));
 
@@ -1199,10 +1240,10 @@ function setupIPC() {
     const streamHandlers = createIpcStreamHandlers(event.sender, streamId);
     try {
       await promptService.iteratePromptStream(originalPrompt, lastOptimizedPrompt, iterateInput, modelKey, streamHandlers, templateId, contextData);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
       streamHandlers.onError(error);
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     }
   }));
 
@@ -1210,41 +1251,22 @@ function setupIPC() {
     const streamHandlers = createIpcStreamHandlers(event.sender, streamId);
     try {
       await promptService.testPromptStream(systemPrompt, userPrompt, modelKey, streamHandlers, inputImages);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
       streamHandlers.onError(error);
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     }
   }));
-
-  // 在页面加载前拦截 /config.js 并注入运行时环境变量（双份键）
-  try {
-    const ses = (mainWindow && mainWindow.webContents && mainWindow.webContents.session) || session.defaultSession;
-    if (ses && ses.webRequest && typeof ses.webRequest.onBeforeRequest === 'function') {
-      const filter = { urls: ['*://*/*', 'file://*/*'] };
-      ses.webRequest.onBeforeRequest(filter, (details, callback) => {
-        if (/\/config\.js(\?.*)?$/i.test(details.url)) {
-          const script = buildRuntimeConfigScriptFromEnv();
-          const dataUrl = 'data:application/javascript;charset=utf-8,' + encodeURIComponent(script);
-          return callback({ redirectURL: dataUrl });
-        }
-        return callback({});
-      });
-      console.log('[Main Process] Runtime config (config.js) interceptor registered');
-    }
-  } catch (e) {
-    console.warn('[Main Process] Unable to register runtime config interceptor:', e);
-  }
 
   // 自定义会话测试（支持工具、变量、对话消息）
   ipcMain.handle('prompt-testCustomConversationStream', withModelNetwork(async (event, request, streamId) => {
     const streamHandlers = createIpcStreamHandlers(event.sender, streamId);
     try {
       await promptService.testCustomConversationStream(request, streamHandlers);
-      return createSuccessResponse(null);
+      return endModelStream(event.sender, streamId, createSuccessResponse(null));
     } catch (error) {
       streamHandlers.onError(error);
-      return createErrorResponse(error);
+      return endModelStream(event.sender, streamId, createErrorResponse(error));
     }
   }));
 
@@ -1386,6 +1408,100 @@ function setupIPC() {
     try { const safe = safeSerialize(data); const r = await imageModelManager.validateData(safe); return createSuccessResponse(r) }
     catch (error) { return createErrorResponse(error) }
   })
+
+  const videoService = createVideoService(preferenceService);
+  for (const method of ['model', 'listModels', 'getConfig', 'saveConfig', 'setEnabled', 'removeConfig', 'testConnection', 'create', 'query', 'cancel']) {
+    const handle = async (_event, ...args) => {
+      try {
+        return createSuccessResponse(await videoService[method](...args));
+      } catch (error) {
+        return createStructuredErrorResponse(error);
+      }
+    };
+    const usesNetwork = ['testConnection', 'create', 'query', 'cancel'].includes(method);
+    ipcMain.handle('video-' + method, usesNetwork ? withModelNetwork(handle, method === 'testConnection') : handle);
+  }
+  ipcMain.handle('video-downloadResult', (event, url) => {
+    try {
+      if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame ||
+          event.senderFrame !== event.sender.mainFrame || typeof url !== 'string') throw new Error();
+      const destination = new URL(url);
+      if (destination.protocol !== 'https:' || destination.username || destination.password) throw new Error();
+      event.sender.downloadURL(url);
+      return createSuccessResponse(null);
+    } catch {
+      return createErrorResponse(new Error('Could not start video download'));
+    }
+  });
+  const isPrivateReferenceHost = (hostname) => {
+    const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host || host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local')) return true;
+    if (/^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) return true;
+    if (/^(?:fc|fd|fe80:)/i.test(host)) return true;
+    return false;
+  };
+  const parseAllowedRemoteVideoUrl = (rawUrl) => {
+    const parsed = new URL(rawUrl);
+    if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+      throw new Error('video.reverse.invalidUrl');
+    }
+    if (isPrivateReferenceHost(parsed.hostname)) {
+      throw new Error('video.reverse.urlFetchFailed');
+    }
+    return parsed;
+  };
+  ipcMain.handle('video-fetchReference', withModelNetwork(async (event, url) => {
+    const MAX_REMOTE_VIDEO_BYTES = 100 * 1024 * 1024;
+    try {
+      if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame ||
+          event.senderFrame !== event.sender.mainFrame || typeof url !== 'string') {
+        throw new Error('video.reverse.urlFetchFailed');
+      }
+      const destination = parseAllowedRemoteVideoUrl(url);
+      const response = await fetch(destination.toString(), {
+        signal: AbortSignal.timeout(45_000),
+        redirect: 'follow',
+      });
+      if (response.url) parseAllowedRemoteVideoUrl(response.url);
+      if (!response.ok) throw new Error('video.reverse.urlFetchFailed');
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) throw new Error('video.reverse.urlNotVideo');
+      const declaredLength = Number(response.headers.get('content-length') || 0);
+      if (Number.isFinite(declaredLength) && declaredLength > MAX_REMOTE_VIDEO_BYTES) {
+        throw new Error('video.reverse.urlTooLarge');
+      }
+      const chunks = [];
+      let totalBytes = 0;
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            totalBytes += value.byteLength;
+            if (totalBytes > MAX_REMOTE_VIDEO_BYTES) {
+              await reader.cancel().catch(() => {});
+              throw new Error('video.reverse.urlTooLarge');
+            }
+            chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      } else {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        totalBytes = buffer.byteLength;
+        if (totalBytes > MAX_REMOTE_VIDEO_BYTES) throw new Error('video.reverse.urlTooLarge');
+        if (totalBytes > 0) chunks.push(buffer);
+      }
+      if (totalBytes === 0) throw new Error('video.reverse.urlFetchFailed');
+      const mimeType = contentType.split(';')[0].trim() || 'video/mp4';
+      return createSuccessResponse({ bytes: new Uint8Array(Buffer.concat(chunks, totalBytes)), mimeType });
+    } catch (error) {
+      return createErrorResponse(error instanceof Error ? error : new Error('video.reverse.urlFetchFailed'));
+    }
+  }));
 
   // ===== Image Service handlers =====
   ipcMain.handle('image-generate', withModelNetwork(async (e, request) => {
@@ -2257,7 +2373,8 @@ function setupIPC() {
   ipcMain.handle('data-getStorageInfo', async () => {
     try {
       const userDataPath = app.getPath('userData');
-      const mainFilePath = path.join(userDataPath, 'prompt-optimizer-data.json');
+      const mainFilePath = path.join(userDataPath, DESKTOP_DATABASE_FILENAME);
+      const legacyFilePath = path.join(userDataPath, 'prompt-optimizer-data.json');
       const backupFilePath = path.join(userDataPath, 'prompt-optimizer-data.json.backup');
 
       const statSafe = async (p) => {
@@ -2269,8 +2386,10 @@ function setupIPC() {
         }
       };
 
-      const mainSizeBytes = await statSafe(mainFilePath);
+      const mainSizeBytes = await statSafe(mainFilePath) +
+        await statSafe(`${mainFilePath}-wal`) + await statSafe(`${mainFilePath}-shm`);
       const backupSizeBytes = await statSafe(backupFilePath);
+      const legacySizeBytes = await statSafe(legacyFilePath);
 
       return createSuccessResponse({
         userDataPath,
@@ -2278,7 +2397,9 @@ function setupIPC() {
         mainSizeBytes,
         backupFilePath,
         backupSizeBytes,
-        totalBytes: mainSizeBytes + backupSizeBytes,
+        legacyFilePath,
+        legacySizeBytes,
+        totalBytes: mainSizeBytes + backupSizeBytes + legacySizeBytes,
       });
     } catch (error) {
       return createErrorResponse(error);
@@ -2300,6 +2421,12 @@ function setupIPC() {
   // 环境配置同步 - 主进程作为唯一配置源
   ipcMain.handle('config-getEnvironmentVariables', async (event) => {
     try {
+      const entry = process.env.NODE_ENV === 'development' ? desktopDevUrl : pathToFileURL(webDistPath).href;
+      const frame = event.senderFrame;
+      if (event.sender !== mainWindow?.webContents || !frame || frame !== event.sender.mainFrame
+          || frame.url.split(/[?#]/, 1)[0] !== entry) {
+        throw new Error('Runtime configuration requires the desktop app window');
+      }
       // 自动透传所有 VITE_* 变量并附加无前缀副本
       const viteEnv = Object.fromEntries(
         Object.entries(process.env)
@@ -2388,19 +2515,33 @@ function setupIPC() {
 }
 
 // This method is called when Electron has finished initialization.
+const willQuitStorageCloser = createWillQuitStorageCloser({
+  app,
+  getStorage: () => storageProvider,
+  onError: error => console.error('[DESKTOP] Failed to close storage:', error),
+});
+
 app.whenReady().then(async () => {
   const servicesInitialized = await initializeServices();
-  if (servicesInitialized) {
-    // 必须先设置IPC监听器，再创建窗口
-    // 以防止窗口中的代码在监听器准备好之前就发送IPC消息
-    setupIPC();
-    createWindow();
-  } else {
+  if (!servicesInitialized) {
     console.error('[Main Process] Failed to start application due to service initialization failure.');
-    // Optionally, show a dialog to the user
-    // dialog.showErrorBox('Application Error', 'Could not initialize critical services.');
-    app.quit();
+    willQuitStorageCloser.markClosed();
+    if (storageProvider && typeof storageProvider.close === 'function') {
+      try {
+        await storageProvider.close();
+      } catch (closeError) {
+        console.error('[DESKTOP] Failed to close storage after startup failure:', closeError);
+      }
+    }
+    app.exit(1);
+    return;
   }
+
+  // 必须先设置IPC监听器，再创建窗口
+  // 以防止窗口中的代码在监听器准备好之前就发送IPC消息
+  setupIPC();
+  require('./config/desktop-resources').installDesktopResources(ipcMain, storageProvider);
+  createWindow();
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
@@ -2424,52 +2565,8 @@ process.on('SIGTERM', () => {
 
 // 全局异常处理已在 console-logger 中设置
 
-// 应用退出前保存数据
-app.on('before-quit', async (event) => {
-  // 如果是更新安装退出，直接退出，不保存数据
-  if (isUpdaterQuitting) {
-    console.log('[DESKTOP] Updater quit detected, allowing immediate quit');
-    return;
-  }
-
-  if (!isQuitting && storageProvider && typeof storageProvider.flush === 'function') {
-    event.preventDefault(); // 阻止立即退出
-    isQuitting = true; // 设置退出标志
-
-    // 启动应急退出机制
-    setupEmergencyExit();
-
-    // 设置强制退出定时器，确保应用不会卡住
-    const forceAppQuitTimer = setTimeout(() => {
-      console.warn('[DESKTOP] Force quitting app due to timeout');
-      process.exit(0); // 强制退出进程
-    }, MAX_SAVE_TIME);
-
-    try {
-      console.log('[DESKTOP] Saving data before quit...');
-      await Promise.race([
-        storageProvider.flush(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Save timeout')), MAX_SAVE_TIME - 1000)
-        )
-      ]);
-      console.log('[DESKTOP] Data saved successfully');
-    } catch (error) {
-      console.error('[DESKTOP] Failed to save data before quit:', error);
-    } finally {
-      clearTimeout(forceAppQuitTimer);
-      if (emergencyExitTimer) {
-        clearTimeout(emergencyExitTimer);
-        emergencyExitTimer = null;
-      }
-      // 使用setImmediate确保在下一个事件循环中退出
-      setImmediate(() => {
-        // 保留退出标志，让第二次 before-quit 放行，避免重复保存并循环退出。
-        app.quit(); // 手动退出
-      });
-    }
-  }
-});
+app.on('before-quit', shutdown.onQuit);
+app.on('will-quit', () => { chatgptSubscription?.cancel(); chatgptSubscription?.invalidate(); });
 
 // Quit when all windows are closed, except on macOS.
 app.on('window-all-closed', function () {
@@ -2477,6 +2574,9 @@ app.on('window-all-closed', function () {
     app.quit();
   }
 });
+
+// Also runs for updater quits and macOS quits after the last window was closed.
+app.on('will-quit', willQuitStorageCloser.onWillQuit);
 
 // 忽略版本管理辅助函数（全局作用域）
 const getIgnoredVersions = async () => {
@@ -2660,6 +2760,9 @@ async function setupUpdateHandlers() {
 
   autoUpdater.on('error', (error) => {
     console.error('[Updater] Update error:', error);
+    if (isUpdaterQuitting) {
+      isUpdaterQuitting = false;
+    }
 
     // 如果是 403 错误，提供基本的调试信息
     if (error.code === 'HTTP_ERROR_403' || (error.message && error.message.includes('403'))) {
@@ -3096,7 +3199,8 @@ async function setupUpdateHandlers() {
       console.log('[Updater] If the application does not restart automatically, please launch it manually');
       console.log('[Updater] ==========================================');
       
-      // 设置更新安装退出标志，跳过数据保存逻辑
+      await saveBeforeExit(mainWindow);
+      // The updater closes windows before before-quit. The checkpoint is complete.
       isUpdaterQuitting = true;
       console.log('[Updater] Set updater quit flag to skip data save');
       
@@ -3112,6 +3216,7 @@ async function setupUpdateHandlers() {
         message: 'Installation started, application will restart'
       });
     } catch (error) {
+      isUpdaterQuitting = false;
       console.error('[Updater] Install failed:', error);
       console.error('[Updater] ===== INSTALLATION ERROR =====');
       console.error('[Updater] Error details:', error.message);

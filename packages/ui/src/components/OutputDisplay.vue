@@ -5,9 +5,11 @@
     :content="content"
     :output-record="outputRecord"
     :fit-content="fitContent"
+    :show-toolbar="showToolbar"
     :originalContent="originalContent"
     :reasoning="reasoning"
     :mode="mode"
+    :initial-view-mode="initialViewMode"
     :reasoningMode="reasoningMode"
     :enabledActions="enabledActions"
     :height="height"
@@ -15,6 +17,7 @@
     :loading="loading"
     :streaming="streaming"
     :enable-stop="enableStop"
+    :token-usage="tokenUsage"
     :preview-suspended="isShowingFullscreen"
     :compareService="compareService"
     :test-id="testId"
@@ -58,6 +61,7 @@ import { computed, ref, inject, type Ref } from 'vue'
 
 import OutputDisplayCore from './OutputDisplayCore.vue';
 import OutputDisplayFullscreen from './OutputDisplayFullscreen.vue';
+import type { LLMTokenUsage } from '@prompt-optimizer/core';
 import type { AppServices } from '../types/services';
 import type { OutputRecord } from '../utils/output-document'
 
@@ -70,12 +74,14 @@ type ActionName = 'fullscreen' | 'diff' | 'copy' | 'edit' | 'reasoning' | 'favor
 // Props
 interface Props {
   fitContent?: boolean
+  showToolbar?: boolean
   content?: string
   outputRecord?: OutputRecord
   originalContent?: string
   reasoning?: string
   title?: string // title is used by fullscreen wrapper, but keep it here for compatibility
   mode: 'readonly' | 'editable'
+  initialViewMode?: 'render' | 'source'
   reasoningMode?: 'show' | 'hide' | 'auto'
   enableCopy?: boolean // Mapped to enabledActions
   enableFullscreen?: boolean // Mapped to enabledActions
@@ -87,18 +93,21 @@ interface Props {
   loading?: boolean
   enableStop?: boolean
   streaming?: boolean
+  tokenUsage?: LLMTokenUsage | null
 
   /** 透传给 OutputDisplayCore 的 data-testid（挂在根节点） */
   testId?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
+    showToolbar: true,
     enableStop: true,
     enableCopy: true,
     enableFullscreen: true,
     enableEdit: true,
     enableDiff: true,
     enableFavorite: true,
+    tokenUsage: null,
     testId: undefined,
 });
 
@@ -243,7 +252,7 @@ defineExpose({ forceRefreshContent, forceExitEditing });
 }
 
 .output-display__reasoning.streaming {
-  @apply border-l-4 border-blue-500;
+  border-left: 4px solid var(--ui-accent);
 }
 
 .reasoning-header {
@@ -251,7 +260,7 @@ defineExpose({ forceRefreshContent, forceExitEditing });
 }
 
 .reasoning-header:hover {
-  background: var(--n-hover-color);
+  background: var(--ui-surface-hover);
 }
 
 .reasoning-toggle {
@@ -277,12 +286,14 @@ defineExpose({ forceRefreshContent, forceExitEditing });
 }
 
 .streaming-indicator {
-  @apply inline-flex items-center gap-1 text-blue-500;
+  @apply inline-flex items-center gap-1;
+  color: var(--ui-accent);
 }
 
 .streaming-indicator::before {
   content: '';
-  @apply w-2 h-2 rounded-full bg-blue-500 animate-pulse;
+  @apply w-2 h-2 rounded-full animate-pulse;
+  background-color: var(--ui-accent);
 }
 
 .output-display__content {

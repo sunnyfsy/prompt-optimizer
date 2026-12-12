@@ -4,16 +4,20 @@ import type {
   Message,
   StreamHandlers,
   LLMResponse,
+  VideoUnderstandingRequest,
   ModelOption,
   ToolDefinition,
   TextModel,
+  TextConnectionTestDraft,
   ITextAdapterRegistry
 } from './types';
 import type { TextModelConfig, ModelConfig } from '../model/types';
-import { ModelManager } from '../model/manager';
+import type { ModelManager } from '../model/manager';
 import { resolveTextModelMetadata } from '../model/metadata-resolver';
-import { APIError, RequestConfigError } from './errors';
+import { validateTextModelConfig as validateTextModelDraftConfig } from '../model/validation';
+import { APIError, ModelConfigError, RequestConfigError } from './errors';
 import { isRunningInElectron } from '../../utils/environment';
+import { CHATGPT_SUBSCRIPTION_PROVIDER } from './adapters/chatgpt-subscription-adapter';
 import { ElectronLLMProxy } from './electron-proxy';
 import { TextAdapterRegistry } from './adapters/registry';
 import { mergeOverrides, splitOverridesBySchema } from '../model/parameter-utils';
@@ -25,7 +29,7 @@ export class LLMService implements ILLMService {
   private registry: ITextAdapterRegistry;
 
   constructor(
-    private modelManager: ModelManager,
+    private modelManager: Pick<ModelManager, 'getModel'>,
     registry?: ITextAdapterRegistry
   ) {
     this.registry = registry ?? new TextAdapterRegistry();
@@ -103,7 +107,7 @@ export class LLMService implements ILLMService {
       return await adapter.sendMessage(messages, runtimeConfig);
 
     } catch (error: any) {
-      if (error instanceof RequestConfigError || error instanceof APIError) {
+      if (error instanceof RequestConfigError || error instanceof APIError || error?.code?.startsWith?.('chatgptSubscription.')) {
         throw error;
       }
       throw new APIError(`Failed to send message: ${error.message}`);
@@ -133,7 +137,10 @@ export class LLMService implements ILLMService {
     try {
       this.validateMessages(messages);
 
-      const modelConfig = selection?.configSnapshot ?? await this.modelManager.getModel(provider);
+      const snapshot = selection?.configSnapshot;
+      const modelConfig = snapshot?.providerMeta?.id === CHATGPT_SUBSCRIPTION_PROVIDER
+        ? await this.modelManager.getModel(snapshot.id)
+        : snapshot ?? await this.modelManager.getModel(provider);
       if (!modelConfig) {
         throw new RequestConfigError(`Model ${provider} not found`);
       }
@@ -143,7 +150,10 @@ export class LLMService implements ILLMService {
       // 通过 Registry 获取 Adapter
       const adapter = this.registry.getAdapter(modelConfig.providerMeta.id);
 
-      const runtimeConfig = this.prepareRuntimeConfig(selection?.modelId ? resolveRuntimeTextModel(modelConfig, selection, this.registry) : modelConfig);
+      const chosen = snapshot?.providerMeta?.id === CHATGPT_SUBSCRIPTION_PROVIDER
+        ? { modelId: selection?.modelId || snapshot.modelMeta.id, paramOverrides: selection?.paramOverrides ?? snapshot.paramOverrides }
+        : selection;
+      const runtimeConfig = this.prepareRuntimeConfig(chosen?.modelId ? resolveRuntimeTextModel(modelConfig, chosen, this.registry) : modelConfig);
 
       // 使用 Adapter 发送流式消息
       await adapter.sendMessageStream(messages, runtimeConfig, callbacks);
@@ -192,21 +202,114 @@ export class LLMService implements ILLMService {
 
 
   /**
-   * 测试连接
+   * 测试连接（支持传入内存草稿，无需提前落盘）
    */
-  async testConnection(provider: string): Promise<void> {
+  async testConnection(
+    provider: string,
+    draft?: TextConnectionTestDraft
+  ): Promise<void> {
     try {
       if (!provider) {
         throw new RequestConfigError('Model provider cannot be empty');
       }
 
-      const modelConfig = await this.modelManager.getModel(provider);
-      if (!modelConfig) {
+      const draftProviderId = draft?.providerId?.trim() || undefined;
+      if (draft?.skipStoredLookup && !draft.connectionConfig) {
+        throw new RequestConfigError('connectionConfig is required when skipStoredLookup is enabled');
+      }
+
+      const storedConfig = draft?.skipStoredLookup
+        ? undefined
+        : await this.modelManager.getModel(provider);
+
+      if (
+        draftProviderId &&
+        storedConfig &&
+        storedConfig.providerMeta.id !== draftProviderId &&
+        !draft?.connectionConfig
+      ) {
+        throw new RequestConfigError(
+          `Cannot switch test provider from '${storedConfig.providerMeta.id}' to '${draftProviderId}' without connectionConfig`
+        );
+      }
+
+      const isFullConnectionDraft = draft?.connectionConfig !== undefined;
+      const shouldBuildTransientFromAdapter = Boolean(
+        isFullConnectionDraft &&
+        (!storedConfig || (draftProviderId && storedConfig.providerMeta.id !== draftProviderId))
+      );
+
+      let baseConfig: TextModelConfig | undefined = storedConfig;
+      if (shouldBuildTransientFromAdapter && draft?.connectionConfig) {
+        const targetProviderId = draftProviderId || provider;
+        const adapter = this.registry.getAdapter(targetProviderId);
+        const providerMeta = adapter.getProvider();
+        const adapterModels = adapter.getModels();
+        const requestedModelId = draft.modelId?.trim();
+        const matchedModel = requestedModelId
+          ? adapterModels.find((item) => item.id === requestedModelId) ?? adapter.buildDefaultModel(requestedModelId)
+          : adapterModels[0] ?? adapter.buildDefaultModel(targetProviderId);
+        baseConfig = {
+          id: provider,
+          name: providerMeta.name,
+          enabled: false,
+          providerId: providerMeta.id,
+          modelId: matchedModel.id,
+          providerMeta,
+          modelMeta: matchedModel,
+          connectionConfig: { ...draft.connectionConfig },
+          paramOverrides: draft.paramOverrides ? { ...draft.paramOverrides } : {},
+        };
+      }
+      if (!baseConfig) {
         throw new RequestConfigError(`Model ${provider} not found`);
       }
 
+      let testConfig: TextModelConfig;
+      if (isFullConnectionDraft && draft?.connectionConfig) {
+        // Full API editor / quick-setup draft: use saved-model metadata & parameter preparation
+        // (preserving custom body parameters like `paramOverrides.headers`) and enforce the same
+        // save-time parameter validation before sending any network request.
+        const targetProviderId = draftProviderId || baseConfig.providerId || baseConfig.providerMeta.id;
+        const targetModelId = draft.modelId?.trim() || baseConfig.modelMeta.id;
+        const metadata = resolveTextModelMetadata({
+          providerId: targetProviderId,
+          modelId: targetModelId,
+          registry: this.registry,
+          existingProviderMeta: baseConfig.providerMeta,
+          existingModelMeta: baseConfig.modelMeta,
+        });
+        testConfig = {
+          ...baseConfig,
+          ...metadata,
+          providerId: metadata.providerMeta.id,
+          modelId: metadata.modelMeta.id,
+          connectionConfig: { ...draft.connectionConfig },
+          paramOverrides:
+            draft.paramOverrides !== undefined
+              ? { ...draft.paramOverrides }
+              : { ...(baseConfig.paramOverrides ?? {}) },
+          customParamOverrides:
+            draft.paramOverrides !== undefined ? undefined : baseConfig.customParamOverrides,
+        };
+        validateTextModelDraftConfig(testConfig, {
+          previousConfig: storedConfig,
+          registry: this.registry,
+        });
+      } else if (draft !== undefined) {
+        // Runtime / subscription draft (e.g. ChatGPT subscription editor or explicit `{}`):
+        // resolve through RuntimeModelSelection while clearing removed overrides.
+        testConfig = resolveRuntimeTextModel(
+          { ...baseConfig, paramOverrides: {}, customParamOverrides: undefined },
+          draft,
+          this.registry
+        );
+      } else {
+        testConfig = baseConfig;
+      }
+
       // Align with image model connection testing: allow testing even if the model is disabled.
-      this.validateModelConfig(modelConfig, { allowDisabled: true });
+      this.validateModelConfig(testConfig, { allowDisabled: true });
 
       // 发送一个简单的测试消息
       const testMessages: Message[] = [
@@ -219,12 +322,17 @@ export class LLMService implements ILLMService {
       this.validateMessages(testMessages);
 
       // Send directly through the adapter to avoid the normal "enabled" constraint.
-      const adapter = this.registry.getAdapter(modelConfig.providerMeta.id);
-      const runtimeConfig = this.prepareRuntimeConfig(modelConfig);
+      const adapter = this.registry.getAdapter(testConfig.providerMeta.id);
+      const runtimeConfig = this.prepareRuntimeConfig(testConfig);
       await adapter.sendMessage(testMessages, runtimeConfig);
 
     } catch (error: any) {
-      if (error instanceof RequestConfigError || error instanceof APIError) {
+      if (
+        error instanceof RequestConfigError ||
+        error instanceof APIError ||
+        error instanceof ModelConfigError ||
+        error?.code?.startsWith?.('chatgptSubscription.')
+      ) {
         throw error;
       }
       throw new APIError(`Connection test failed: ${error.message}`);
@@ -241,8 +349,13 @@ export class LLMService implements ILLMService {
     customConfig?: Partial<TextModelConfig> | Partial<ModelConfig>
   ): Promise<ModelOption[]> {
     try {
-      // 获取基础配置
-      const baseConfig = await this.modelManager.getModel(provider);
+      const configId = provider === CHATGPT_SUBSCRIPTION_PROVIDER && customConfig && 'id' in customConfig
+        ? customConfig.id : provider;
+      const baseConfig = configId ? await this.modelManager.getModel(configId) : undefined;
+      if (baseConfig?.providerId === CHATGPT_SUBSCRIPTION_PROVIDER) {
+        return (baseConfig.availableModels ?? []).map(model => ({ value: model.id, label: model.name }));
+      }
+      if (provider === CHATGPT_SUBSCRIPTION_PROVIDER) return [];
       const modelConfig = await this.buildEffectiveModelConfig(provider, baseConfig, customConfig);
 
       // 使用 Registry 获取模型列表
@@ -279,6 +392,14 @@ export class LLMService implements ILLMService {
       }
       throw new APIError(`Failed to fetch model list: ${error.message}`);
     }
+  }
+
+  async sendVideoUnderstanding(request: VideoUnderstandingRequest, modelKey: string): Promise<LLMResponse> {
+    const modelConfig = await this.modelManager.getModel(modelKey)
+    if (!modelConfig) throw new RequestConfigError(`Model ${modelKey} not found`)
+    this.validateModelConfig(modelConfig)
+    const adapter = this.registry.getAdapter(modelConfig.providerMeta.id)
+    return adapter.sendVideoUnderstanding(request, this.prepareRuntimeConfig(modelConfig))
   }
 
   private prepareRuntimeConfig(modelConfig: TextModelConfig): TextModelConfig {
@@ -386,15 +507,12 @@ export class LLMService implements ILLMService {
  * @param modelManager 模型管理器实例
  * @returns LLM服务实例
  */
-export function createLLMService(modelManager: ModelManager): ILLMService {
+export function createLLMService(modelManager: ModelManager, registry?: ITextAdapterRegistry): ILLMService {
   // 在Electron环境中，返回代理实例
   if (isRunningInElectron()) {
     console.log('[LLM Service Factory] Electron environment detected, using proxy.');
     return new ElectronLLMProxy();
   }
-
-  // 创建 Registry 实例
-  const registry = new TextAdapterRegistry();
 
   // 返回注入了 Registry 的 LLMService 实例
   return new LLMService(modelManager, registry);

@@ -1,6 +1,6 @@
 {
   "name": "@prompt-optimizer/desktop",
-  "version": "2.16.0",
+  "version": "2.19.0",
   "description": "Desktop application for Prompt Optimizer",
   "main": "main.js",
   "repository": {
@@ -29,6 +29,8 @@
     "dotenv": "^17.3.1",
     "electron-log": "^5.4.3",
     "electron-updater": "6.8.9",
+    "jose": "6.2.12",
+    "proper-lockfile": "4.1.2",
     "undici": "^7.30.1",
     "webdav": "^5.10.0"
   },
@@ -57,8 +59,20 @@
     },
     "win": {
       "target": [
-        "nsis",
-        "zip"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
       ],
       "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
       "icon": "icons/app-icon.ico"
@@ -93,7 +107,9 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "buildUniversalInstaller": false,
+      "include": "nsis/installer.nsh"
     }
   },
   "keywords": [

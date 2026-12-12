@@ -1,79 +1,41 @@
 <template>
   <div class="function-model-manager" :class="{ 'function-model-manager--compact': isCompact }">
-    <NSpace vertical :size="12">
-      <NCard embedded size="small" :bordered="false" class="function-config-card">
-        <template #header>
-          <NSpace justify="space-between" align="center" :size="8" class="section-header">
-            <NText strong>{{ t('functionModel.evaluationModel') }}</NText>
-            <NTag v-if="!isCompact" size="small" type="default" round :bordered="false">
-              {{ t('modelManager.textModels') }}
-            </NTag>
-          </NSpace>
-        </template>
-
-        <NSpace vertical :size="12" class="config-section">
-          <NText depth="3" class="section-hint">
-            {{ t('functionModel.evaluationModelHint') }}
-          </NText>
-          <NText v-if="!isEvaluationModelAvailable" type="warning" class="section-hint">
-            {{ t('functionModel.evaluationModelUnavailable') }}
-          </NText>
-
-          <div class="model-select-row">
-            <TextModelSelector
-              :model-value="evaluationModel || ''"
-              :options="evaluationModelOptions"
-              :placeholder="t('functionModel.evaluationModelPlaceholder')"
-              size="medium"
-              clearable
-              :clear-label="t('model.selector.followDefault')"
-              @focus="refreshModels"
-              @config="handleOpenModelManager"
-              @update:model-value="handleEvaluationModelChange"
-            />
-          </div>
-        </NSpace>
-      </NCard>
-
-      <NCard embedded size="small" :bordered="false" class="function-config-card">
-        <template #header>
-          <NSpace justify="space-between" align="center" :size="8" class="section-header">
-            <NText strong>{{ t('functionModel.imageRecognitionModel') }}</NText>
-            <NTag v-if="!isCompact" size="small" type="default" round :bordered="false">
-              {{ t('modelManager.textModels') }}
-            </NTag>
-          </NSpace>
-        </template>
-
-        <NSpace vertical :size="12" class="config-section">
-          <NText depth="3" class="section-hint">
-            {{ t('functionModel.imageRecognitionModelHint') }}
-          </NText>
-          <NText v-if="!isImageRecognitionModelAvailable" type="warning" class="section-hint">
-            {{ t('functionModel.imageRecognitionModelUnavailable') }}
-          </NText>
-
-          <div class="model-select-row">
-            <TextModelSelector
-              :model-value="imageRecognitionModel || ''"
-              :options="imageRecognitionModelOptions"
-              :placeholder="t('model.select.placeholder')"
-              size="medium"
-              @focus="refreshModels"
-              @config="handleOpenModelManager"
-              @update:model-value="handleImageRecognitionModelChange"
-            />
-          </div>
-        </NSpace>
-      </NCard>
-    </NSpace>
+    <p class="section-hint">{{ t('functionModel.introHint') }}</p>
+    <section v-for="role in roles" :key="role.key" class="function-config-card">
+      <div class="config-copy">
+        <div class="config-heading">
+          <h3>{{ t('functionModel.' + role.key) }}</h3>
+          <NTag v-if="!isCompact" size="small" :bordered="false">
+            {{ t('modelManager.textModels') }}
+          </NTag>
+        </div>
+        <p class="section-hint">{{ t('functionModel.' + role.key + 'Hint') }}</p>
+        <p v-if="!role.available" class="section-hint section-warning">
+          {{ t('functionModel.' + role.key + 'Unavailable') }}
+        </p>
+      </div>
+      <div class="model-select-row">
+        <TextModelSelector
+          :data-testid="'function-' + role.key"
+          :model-value="role.model"
+          :options="modelOptions"
+          :placeholder="role.key === 'evaluationModel' ? t('functionModel.evaluationModelPlaceholder') : t('model.select.placeholder')"
+          size="medium"
+          :clearable="role.key === 'evaluationModel'"
+          :clear-label="t('model.selector.followDefault')"
+          @focus="refreshModels"
+          @config="handleOpenModelManager"
+          @update:model-value="value => saveSelection(role.save, value)"
+        />
+      </div>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { inject, onMounted, ref, type Ref } from 'vue'
+import { computed, inject, onMounted, ref, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { NCard, NSpace, NTag, NText } from 'naive-ui'
+import { NTag } from 'naive-ui'
 import TextModelSelector from './TextModelSelector.vue'
 import { useFunctionModelManager } from '../composables/model/useFunctionModelManager'
 import { DataTransformer } from '../utils/data-transformer'
@@ -106,18 +68,17 @@ const servicesRef: Ref<AppServices | null> = 'value' in services
 
 // 使用功能模型管理器（单例）
 const functionModelManager = useFunctionModelManager(servicesRef)
-const {
-  evaluationModel,
-  isEvaluationModelAvailable,
-  imageRecognitionModel,
-  isImageRecognitionModelAvailable,
-  setEvaluationModel,
-  setImageRecognitionModel,
-} = functionModelManager
+const roles = computed(() => [
+  { key: 'evaluationModel', model: functionModelManager.evaluationModel.value,
+    available: functionModelManager.isEvaluationModelAvailable.value, save: functionModelManager.setEvaluationModel },
+  { key: 'imageRecognitionModel', model: functionModelManager.imageRecognitionModel.value,
+    available: functionModelManager.isImageRecognitionModelAvailable.value, save: functionModelManager.setImageRecognitionModel },
+  { key: 'videoUnderstandingModel', model: functionModelManager.videoUnderstandingModel.value,
+    available: functionModelManager.isVideoUnderstandingModelAvailable.value, save: functionModelManager.setVideoUnderstandingModel },
+])
 
 // 模型选项列表
-const evaluationModelOptions = ref<ModelSelectOption[]>([])
-const imageRecognitionModelOptions = ref<ModelSelectOption[]>([])
+const modelOptions = ref<ModelSelectOption[]>([])
 
 const ensureInitializedIfSupported = async (manager: unknown) => {
   if (!manager || typeof manager !== 'object') return
@@ -132,8 +93,7 @@ let modelListRefreshToken = 0
 const refreshModels = async () => {
   const token = ++modelListRefreshToken
   if (!servicesRef.value?.modelManager) {
-    evaluationModelOptions.value = []
-    imageRecognitionModelOptions.value = []
+    modelOptions.value = []
     return
   }
 
@@ -145,8 +105,7 @@ const refreshModels = async () => {
 
     const getProviderName = (model: ModelSelectOption['raw']) => getProviderDisplayName(model.providerMeta, t)
     const getModelName = (model: ModelSelectOption['raw']) => getTextModelConfigDisplayName(model, t)
-    evaluationModelOptions.value = DataTransformer.modelsToSelectOptions(enabledModels, { getProviderName, getModelName })
-    imageRecognitionModelOptions.value = DataTransformer.modelsToSelectOptions(enabledModels, { getProviderName, getModelName })
+    modelOptions.value = DataTransformer.modelsToSelectOptions(enabledModels, { getProviderName, getModelName })
   } catch (error) {
     if (token !== modelListRefreshToken) return
     console.error('[FunctionModelManager] Failed to refresh models:', error)
@@ -166,21 +125,12 @@ const normalizeModelValue = (
         : String(newValue)
 }
 
-const handleEvaluationModelChange = async (
+const saveSelection = async (
+  save: (key: string) => Promise<void>,
   newValue: string | number | (string | number)[] | null
 ) => {
   try {
-    await setEvaluationModel(normalizeModelValue(newValue))
-  } catch (error) {
-    toast.error(formatErrorSummary(t('functionModel.saveFailed'), error))
-  }
-}
-
-const handleImageRecognitionModelChange = async (
-  newValue: string | number | (string | number)[] | null
-) => {
-  try {
-    await setImageRecognitionModel(normalizeModelValue(newValue))
+    await save(normalizeModelValue(newValue))
   } catch (error) {
     toast.error(formatErrorSummary(t('functionModel.saveFailed'), error))
   }
@@ -227,35 +177,65 @@ defineExpose({ refresh })
 
 <style scoped>
 .function-model-manager {
-  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-3);
+  container-type: inline-size;
 }
 
 .function-config-card {
-  border-radius: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-3);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
 }
 
-.config-section {
+.config-copy {
+  display: grid;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.config-heading {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
 }
 
-.section-header {
-  width: 100%;
+.config-heading h3 {
+  margin: 0;
+  color: var(--ui-text-1);
+  font-size: var(--ui-text-base);
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .section-hint {
-  font-size: 12px;
+  margin: 0;
+  color: var(--ui-text-2);
+  font-size: var(--ui-text-sm);
+  line-height: 1.5;
+}
+
+.section-warning {
+  color: var(--ui-warning);
 }
 
 .model-select-row {
-  width: 100%;
   min-width: 0;
-  max-width: 300px;
 }
-.function-model-manager--compact .function-config-card { border-radius: 12px; }
-.function-model-manager--compact .function-config-card :deep(> .n-card-header) { padding: 12px 12px 0; }
-.function-model-manager--compact .function-config-card :deep(> .n-card-content) { padding: 8px 12px 12px; }
-.function-model-manager--compact .section-hint { line-height: 1.6; }
-.function-model-manager--compact .model-select-row { max-width: none; }
+
+@container (min-width: 36rem) {
+  .function-model-manager:not(.function-model-manager--compact) .function-config-card {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 42%);
+    gap: var(--ui-space-4);
+    padding: var(--ui-space-4);
+  }
+}
 </style>

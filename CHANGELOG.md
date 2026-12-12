@@ -2,6 +2,65 @@
 
 Full release narratives now live in versioned files under `releases/`. This file stays as the index and summary entry point.
 
+## [2.19.0] - 2026-12-08
+
+- EN: Redesign the entire UI around the Precision Studio 6-theme token system, add one-step zero-model DeepSeek quick setup across Basic, Context, Image, and Arena workspaces, unify `Ctrl/⌘ + Enter` submission shortcuts, move all text model connection tests to zero-persistence in-memory drafts with save-time validation, fix Chrome 88+ and password-manager input alignment edge cases, and upgrade `vue-i18n` (`11.4.27`) and `dompurify` (`3.5.1`). [Release notes](releases/v2.19.0.en.md)
+- 中文：全面升级 Precision Studio 6 套主题设计体系，新增覆盖基础、上下文、图像与竞技场的零模型一键 DeepSeek 快速配置引导，全站统一 `Ctrl/⌘ + Enter` 提交快捷键，将全部文本模型测连重构为带保存同源校验的纯内存草稿零落盘方案，修复 Chrome 88+ 与密码管理器占位偏移等细节，并升级 `vue-i18n`（`11.4.27`）与 `dompurify`（`3.5.1`）。[版本说明](releases/v2.19.0.zh-CN.md)
+
+## [2.18.1] - 2026-12-07
+
+- EN: Fix Windows NSIS false "cannot be closed" upgrade loops and `/S` silent failures with native Win32 process checks, preserve existing installations with actionable locked-file diagnostics, refresh built-in text and image model presets (including `MiniMax-M3.1-Flash`) with legacy migrations, harden SQLite cold-start concurrency, and add native MCP server instructions. [Release notes](releases/v2.18.1.en.md)
+- 中文：修复 Windows NSIS 安装包无进程时误报「无法关闭」与 `/S` 静默升级失败问题，改用原生 Win32 进程检测并在失败时保留旧安装、明确提示占用进程或被锁文件；更新内置文本/生图模型预设（含 `MiniMax-M3.1-Flash`）与旧默认迁移；增强 SQLite 并发冷启动锁重试；为 MCP 服务端补充原生 instructions 说明。[版本说明](releases/v2.18.1.zh-CN.md)
+
+## [2.18.1-beta.1] - 2026-12-04
+
+- EN: Replace fragile shell-based Windows NSIS process checks with native Win32 handle-verified checks, preserve existing installations and surface exact blocking processes or locked files on upgrade failure, refresh built-in text and image model defaults with legacy migrations, and add native MCP server instructions. [Release notes](releases/v2.18.1-beta.1.en.md)
+- 中文：重做 Windows NSIS 安装器进程检测与静默升级流程，修复无进程时误报「无法关闭」与 `/S` 静默升级异常并在失败时保留旧安装、明确提示占用进程或被锁文件；更新内置文本/生图模型预设与旧默认迁移；为 MCP 服务端补充原生 instructions 说明。[版本说明](releases/v2.18.1-beta.1.zh-CN.md)
+
+## [2.18.0] - 2026-12-02
+
+- EN: Trim clips, sample keyframes with vision models, and fetch direct URLs in Video Replicate. Default new sessions to User Prompt Optimization, add expandable quick-card help modals backed by slimmed bilingual docs, and ship native Windows ARM64 desktop builds with unified auto-updates. [Release notes](releases/v2.18.0.en.md)
+- 中文：参考视频复刻支持片段裁剪、抽帧识图分析与直链拉取；默认入口改为用户提示词工作区，内置帮助升级为同源文档速查卡并精简全站文档，桌面端新增原生 Windows ARM64 安装包与自动更新支持。[版本说明](releases/v2.18.0.zh-CN.md)
+
+## [2.17.3] - 2026-12-01
+
+- EN: Manage video connections, turn reference clips into prompts, and run video generation through MCP (`0.2.0-beta.5`). Improve autonomous MCP tool ergonomics and keep explicit constraints intact in general prompt optimization. [Release notes](releases/v2.17.3.en.md)
+- 中文：MCP（`0.2.0-beta.5`）新增视频模型管理、参考视频复刻与视频生成支持，完善 AI 自主调用时的状态、标识与错误提示，并增强默认通用优化模板的约束保留与防重复表现。[版本说明](releases/v2.17.3.zh-CN.md)
+
+## [2.17.2] - 2026-11-28
+
+- EN: Connect a ChatGPT subscription to use eligible text models in the desktop app. Turn a reference video into an editable prompt, manage text, image and video connections from one place, and recover the workspace when storage initialization is slow. [Release notes](releases/v2.17.2.en.md)
+- 中文：桌面版可连接 ChatGPT 订阅并使用套餐内的文本模型。视频工作区可从参考视频生成可编辑的提示词。文本、图像和视频连接统一管理，存储初始化较慢时也能恢复工作区。[版本说明](releases/v2.17.2.zh-CN.md)
+
+## [2.17.0] - 2026-11-28
+
+- EN: Write video prompts and compare generated clips side by side. The MCP preview lets an AI assistant test prompts with models you configured in the desktop or web app. Multi-image optimization preserves your reference images, and the desktop app migrates existing data to SQLite on first launch after upgrading. [Release notes](releases/v2.17.0.en.md)
+- 中文：视频工作区支持优化提示词和并排对比成片。通过 MCP 预览版，AI 助手可用桌面版或网页版里已配置的模型测试提示词。多图优化保留原始参考图，桌面版升级后首次启动会将已有数据迁移到 SQLite。[版本说明](releases/v2.17.0.zh-CN.md)
+
+## [2.17.0-beta.5] - 2026-11-28
+- EN: Compare generated videos side by side, optimize multi-image prompts while keeping the original references, and connect MCP clients through npm. [Release notes](releases/v2.17.0-beta.5.en.md)
+- 中文：新增视频工作区，可并排比较不同模型或提示词生成的视频。多图优化保留原始参考图，MCP 客户端改用 npm 包连接。[版本说明](releases/v2.17.0-beta.5.zh-CN.md)
+
+## [2.17.0-beta.4] - 2026-11-24
+- EN: Compare configured models or prompt versions in a single MCP run. [Release Notes (EN)](releases/v2.17.0-beta.4.en.md)
+- 中文：MCP 对照统一使用产品批量测试，可在顶部运行成果中并排回看新旧结果。[版本说明（中文）](releases/v2.17.0-beta.4.zh-CN.md)
+
+## [2.17.0-beta.3] - 2026-11-24
+- EN: Connect an MCP client to desktop SQLite or an authorized browser profile to optimize prompts, test models and reopen saved results. See [Release Notes (EN)](releases/v2.17.0-beta.3.en.md).
+- 中文：MCP 默认连接桌面 SQLite，也支持按浏览器资料授权连接网页，使用已有模型优化、测试提示词并重开已保存结果。参见 [版本说明（中文）](releases/v2.17.0-beta.3.zh-CN.md)。
+
+## [2.17.0-beta.2] - 2026-11-24
+- EN: Preview desktop shared SQLite storage with automatic first-run migration from legacy JSON, safer quit and startup error handling, and atomic concurrency fixes for history, templates, preferences, and IndexedDB updates. See [Release Notes (EN)](releases/v2.17.0-beta.2.en.md).
+- 中文：本预览版将桌面端结构化存储切换为本地 SQLite（WAL 模式），首次启动自动从旧版 JSON 原子迁移并保留历史文件，同时强化退出保存、启动异常提示及历史/模板/偏好/IndexedDB 并发一致性。参见 [版本说明（中文）](releases/v2.17.0-beta.2.zh-CN.md)。
+
+## [2.16.2] - 2026-11-23
+- EN: Improve compatibility with OpenAI-compatible image APIs by using provider defaults for optional settings. See [Release Notes (EN)](releases/v2.16.2.en.md).
+- 中文：可选生图参数留空时使用服务端默认值，改善 OpenAI 兼容生图接口的参数兼容性。参见 [版本说明（中文）](releases/v2.16.2.zh-CN.md)。
+
+## [2.16.1] - 2026-11-23
+- EN: Save workspace drafts across reloads and desktop restarts, keep reported token usage with test results, and save multiple results as examples. See [Release Notes (EN)](releases/v2.16.1.en.md).
+- 中文：刷新页面和重开桌面应用后恢复工作区草稿，随测试结果保存模型报告的 token 用量，并支持批量收藏测试示例。参见 [版本说明（中文）](releases/v2.16.1.zh-CN.md)。
+
 ## [2.16.0] - 2026-11-18
 - EN: Adjust reasoning and other model parameters from the model selector, compare different settings for the same model, and restore reasoning text visibility and wrapping. See [Release Notes (EN)](releases/v2.16.0.en.md).
 - 中文：在模型下拉框内调整思考强度和其他参数，支持对比同一模型的不同设置，恢复思考内容显示与自动换行。参见 [版本说明（中文）](releases/v2.16.0.zh-CN.md)。

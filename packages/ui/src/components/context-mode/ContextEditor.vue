@@ -20,65 +20,76 @@
     >
         <!-- 顶部工具栏 -->
         <template #header-extra>
-            <NSpace
-                v-if="!onlyShowTab"
-                :size="buttonSize"
-                role="toolbar"
-                :aria-label="aria.getLabel('statisticsToolbar')"
-            >
-                <!-- 统计信息 -->
-                <NTag
-                    :size="tagSize"
-                    type="info"
-                    role="status"
-                    :aria-label="
-                        aria.getLabel(
-                            'messageCount',
-                            t('contextEditor.messageCount', { count: localState.messages.length }),
-                        )
-                    "
+            <NFlex align="center" :size="8">
+                <NSpace
+                    v-if="!onlyShowTab"
+                    align="center"
+                    :size="4"
+                    role="toolbar"
+                    :aria-label="aria.getLabel('statisticsToolbar')"
                 >
-                    {{ t('contextEditor.messageCount', { count: localState.messages.length }) }}
-                </NTag>
-                <NTag
-                    v-if="variableCount > 0"
-                    :size="tagSize"
-                    type="success"
-                    role="status"
-                    :aria-label="
-                        aria.getLabel('variableCount', t('contextEditor.variableCountLabel', { count: variableCount }))
-                    "
-                >
-                    {{ t('contextEditor.variableCountLabel', { count: variableCount }) }}
-                </NTag>
-                <NTag
-                    v-if="localState.tools.length > 0"
-                    :size="tagSize"
-                    type="primary"
-                    role="status"
-                    :aria-label="
-                        aria.getLabel(
-                            'toolCount',
-                            t('contextEditor.toolCountLabel', { count: localState.tools.length }),
-                        )
-                    "
-                >
-                    {{ t('contextEditor.toolCountLabel', { count: localState.tools.length }) }}
-                </NTag>
-            </NSpace>
+                    <!-- 统计信息 -->
+                    <NTag
+                        :size="tagSize"
+                        :bordered="false"
+                        class="context-stat"
+                        role="status"
+                        :aria-label="
+                            aria.getLabel(
+                                'messageCount',
+                                t('contextEditor.messageCount', { count: localState.messages.length }),
+                            )
+                        "
+                    >
+                        {{ t('contextEditor.messageCount', { count: localState.messages.length }) }}
+                    </NTag>
+                    <NTag
+                        v-if="variableCount > 0"
+                        :size="tagSize"
+                        :bordered="false"
+                        class="context-stat"
+                        role="status"
+                        :aria-label="
+                            aria.getLabel('variableCount', t('contextEditor.variableCountLabel', { count: variableCount }))
+                        "
+                    >
+                        {{ t('contextEditor.variableCountLabel', { count: variableCount }) }}
+                    </NTag>
+                    <NTag
+                        v-if="localState.tools.length > 0"
+                        :size="tagSize"
+                        :bordered="false"
+                        class="context-stat"
+                        role="status"
+                        :aria-label="
+                            aria.getLabel(
+                                'toolCount',
+                                t('contextEditor.toolCountLabel', { count: localState.tools.length }),
+                            )
+                        "
+                    >
+                        {{ t('contextEditor.toolCountLabel', { count: localState.tools.length }) }}
+                    </NTag>
+                </NSpace>
+                <DocHelpButton
+                    :topic="onlyShowTab === 'variables' ? 'variables' : 'context'"
+                    test-id="context-editor-help-button"
+                />
+            </NFlex>
         </template>
 
         <!-- 空状态 -->
-        <NEmpty
+        <StudioEmptyState
             v-if="localState.messages.length === 0"
             :description="t('contextEditor.noMessages')"
             role="status"
             :aria-label="aria.getLabel('emptyMessages')"
         >
             <template #icon>
-                <UiMessageSquare role="img" :aria-label="aria.getLabel('messageIcon')" :aria-hidden="false" :size="48" />
+                <UiMessageSquare :size="20" />
             </template>
             <template #extra>
+                <span class="sr-only" role="img" :aria-label="aria.getLabel('messageIcon')" />
                 <NButton
                     @click="addMessage"
                     :size="buttonSize"
@@ -89,23 +100,24 @@
                     {{ t("contextEditor.addFirstMessage") }}
                 </NButton>
             </template>
-        </NEmpty>
+        </StudioEmptyState>
 
         <!-- 消息列表 -->
         <NScrollbar v-else :style="scrollbarStyle">
-            <NSpace vertical :size="12" style="padding-right: 12px;">
+            <div class="message-list">
                 <NCard
                     v-for="(message, index) in localState.messages"
                     :key="`message-${index}`"
                     :size="cardSize"
-                    embedded
+                    class="message-card"
                     :class="{ 'focused-card': focusedIndex === index }"
                     :ref="messageCardRef(index)"
+                    @focusin="focusedIndex = index"
                 >
                     <template #header>
                         <NSpace justify="space-between" align="center">
                             <NSpace align="center" :size="4">
-                                <NTag :size="tagSize" round>{{ index + 1 }}</NTag>
+                                <span class="ui-index-badge">{{ index + 1 }}</span>
                                 <NSelect
                                     v-model:value="message.role"
                                     :size="size"
@@ -129,11 +141,11 @@
                                     {{ t('contextEditor.missingVariableLabel', { count: getMessageVariables(message.content).missing.length }) }}
                                 </NTag>
                             </NSpace>
-                            <NSpace :size="4">
+                            <NSpace :size="4" class="message-actions">
                                 <NButton
                                     @click="togglePreview(index)"
                                     :size="buttonSize"
-                                    :type="previewMode.get(index) ? 'primary' : 'default'"
+                                    :aria-pressed="!!previewMode.get(index)"
                                     quaternary
                                     circle
                                     :title="previewMode.get(index) ? t('common.edit') : t('common.preview')"
@@ -173,7 +185,7 @@
                                     :size="buttonSize"
                                     quaternary
                                     circle
-                                    type="error"
+                                    class="message-action-delete"
                                     :title="t('common.delete')"
                                     :disabled="disabled || localState.messages.length <= 1"
                                 >
@@ -218,13 +230,13 @@
                     </template>
                     {{ t("contextEditor.addMessage") }}
                 </NButton>
-            </NSpace>
+            </div>
         </NScrollbar>
 
         <!-- 底部操作栏 -->
         <template #action>
-            <NSpace justify="space-between">
-                <NSpace>
+            <NSpace justify="space-between" align="center" :size="8">
+                <NSpace :size="8">
                     <!-- 导入导出按钮 -->
                     <NButton
                         @click="handleImport"
@@ -256,7 +268,7 @@
                     </NButton>
                 </NSpace>
 
-                <NSpace>
+                <NSpace :size="8">
                     <NButton
                         @click="handleCancel"
                         :size="buttonSize"
@@ -324,13 +336,11 @@
                     @keydown.enter="saveVariable"
                 />
                 <NText
-                    depth="3"
-                    class="text-xs mt-1"
+                    type="error"
+                    class="block text-xs mt-1"
                     v-if="isPredefinedVariable(variableEditState.name)"
                 >
-                    <span class="text-red-500">{{
-                        t("contextEditor.predefinedVariableWarning")
-                    }}</span>
+                    {{ t("contextEditor.predefinedVariableWarning") }}
                 </NText>
             </div>
 
@@ -372,7 +382,7 @@
                     type="textarea"
                     :placeholder="t('contextEditor.variableValuePlaceholder')"
                     :autosize="{ minRows: 3, maxRows: 8 }"
-                    @keydown.ctrl.enter="saveVariable"
+                    @keydown="handleVariableValueKeydown"
                 />
             </div>
         </NSpace>
@@ -427,6 +437,8 @@
 <script setup lang="ts">
 import { MessageSquare as UiMessageSquare, Eye as UiEye, ChevronUp as UiChevronUp, ChevronDown as UiChevronDown, Trash2 as UiTrash2, Plus as UiPlus, CloudDownload as UiCloudDownload, CloudUpload as UiCloudUpload } from '@lucide/vue'
 import AdaptiveModal from '../common/AdaptiveModal.vue'
+import StudioEmptyState from '../common/StudioEmptyState.vue'
+import DocHelpButton from '../common/DocHelpButton.vue'
 import {
     ref,
     computed,
@@ -442,9 +454,9 @@ import {
 
     NCard,
     NButton,
+    NFlex,
     NSpace,
     NTag,
-    NEmpty,
     NScrollbar,
     NInput,
     NSelect,
@@ -458,6 +470,7 @@ import { usePerformanceMonitor } from "../../composables/performance/usePerforma
 import { useDebounceThrottle } from '../../composables/performance/useDebounceThrottle';
 import { useAccessibility } from "../../composables/accessibility/useAccessibility";
 import { useToast } from "../../composables/ui/useToast";
+import { handleSubmitShortcut } from "../../utils/keyboard-shortcuts";
 import { useTemporaryVariables } from '../../composables/variable/useTemporaryVariables';
 import { VariableAwareInput } from "../variable-extraction";
 import ImportExportDialog from './ImportExportDialog.vue';
@@ -872,6 +885,13 @@ const variableEditState = ref<{
     type: "temporary",
 });
 
+const handleVariableValueKeydown = (event: KeyboardEvent) => {
+    const disabled =
+        !variableEditState.value.name.trim() ||
+        isPredefinedVariable(variableEditState.value.name);
+    handleSubmitShortcut(event, saveVariable, { disabled });
+};
+
 const saveVariable = () => {
     const { isEditing, editingName, name, value, type, originalType } = variableEditState.value;
 
@@ -1080,9 +1100,64 @@ const handleExportError = (message?: string) => {
     border: 0;
 }
 
-/* 聚焦卡片高亮 */
-.focused-card {
-    box-shadow: 0 0 0 2px var(--n-color-target, #18a058) inset;
-    transition: box-shadow 0.2s ease;
+.context-stat {
+    background-color: var(--ui-surface-muted);
+    color: var(--ui-text-2);
+    border-radius: var(--ui-radius-sm);
+}
+
+.message-list {
+    display: grid;
+    gap: var(--ui-space-3);
+    padding: var(--ui-space-1) var(--ui-space-3) var(--ui-space-1) var(--ui-space-1);
+}
+
+.message-list > .n-button {
+    justify-self: start;
+}
+
+.message-card {
+    min-width: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface);
+}
+
+.message-card :deep(.n-card-header) {
+    padding: var(--ui-space-2) var(--ui-space-3);
+    border-radius: inherit;
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+    border-bottom: 1px solid var(--ui-divider);
+    background: var(--ui-surface-subtle);
+}
+
+.message-card :deep(.n-card-content) {
+    padding: var(--ui-space-3);
+}
+
+.message-card.focused-card,
+.message-card:focus-within {
+    border-color: var(--ui-accent-border);
+    box-shadow: var(--ui-focus-ring);
+}
+
+.message-actions :deep(.n-button) {
+    color: var(--ui-text-3);
+}
+
+.message-actions :deep(.n-button[aria-pressed="true"]) {
+    color: var(--ui-primary-fg);
+    background: var(--ui-primary);
+}
+
+.message-actions :deep(.n-button:enabled:is(:hover, :focus-visible)) {
+    color: var(--ui-text-1);
+    background: var(--ui-surface-hover);
+}
+
+.message-actions :deep(.message-action-delete:enabled:is(:hover, :focus-visible)) {
+    color: var(--ui-error);
+    background: var(--ui-error-soft);
 }
 </style>

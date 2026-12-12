@@ -1,80 +1,41 @@
 <template>
     <div :class="{ 'compact-two-region': isCompact }" class="image-image2image-workspace" data-testid="workspace" data-mode="image-image2image">
-        <div class="workspace-page-tools">
-            <Teleport defer to="#compact-workspace-tools" :disabled="!isCompact"><WorkspaceUtilityMenu :compact="isCompact"
-                :disabled="isOptimizing || isIterating || isAnyVariantRunning"
-                :source="resolveSourceAssetRef(session.origin, session.assetBinding)"
-                test-id="image-image2image-workspace-utility-menu"
-                @clear="handleClearContent"
-            /></Teleport>
-        </div>
-        <div
-            ref="splitRootRef"
-            class="image-image2image-split compact-workspace-pane"
-            :style="{ gridTemplateColumns: isCompact ? 'minmax(0, 1fr)' : `${mainSplitLeftPct}% 12px 1fr` }"
+        <WorkspaceSplitShell
+            ref="splitShellRef"
+            :compact="isCompact"
+            :mobile-region="mobileRegion"
+            :left-pct="session.layout.mainSplitLeftPct"
+            split-class="image-image2image-split"
+            :divider-aria-label="t('workspace.regions')"
+            @update:left-pct="session.setMainSplitLeftPct"
         >
-            <!-- 左侧：提示词优化区域（文本模型） -->
-            <div v-show="!isCompact || mobileRegion === 'optimize'" :class="{ 'compact-optimize-region': isCompact }" class="split-pane" style="min-width: 0; height: 100%; overflow: hidden;">
+            <template #left>
                 <OptimizeWorkspaceLayout ref="optimizeLayoutRef" :compact="isCompact" @scroll="rememberOptimizeScroll">
     <template #original>
             <!-- 输入控制区域 - 对齐InputPanel布局 -->
-            <TestSourceLinkedCard class="compact-original-card"
-                :style="{ flexShrink: 0 }"
+            <CollapsibleSourceCard
+                v-model:collapsed="sourceCollapsed"
+                :title="t('imageWorkspace.input.originalPrompt')"
+                :summary="promptSummary"
                 :feedback-key="sourceAreaFeedback.original.key"
                 :feedback-tone="sourceAreaFeedback.original.tone"
                 :source-tone="sourceAreaFeedback.original.sourceTone"
             >
-                <!-- 折叠态：只显示标题栏 -->
-                <NFlex class="source-summary-heading"
-                    v-if="sourceCollapsed"
-                    justify="space-between"
-                    align="center"
-                >
-                    <NFlex class="source-summary-group" align="center" :size="8">
-                        <NText class="source-summary-title" :depth="1" style="font-size: 18px; font-weight: 500">
-                            {{ t('imageWorkspace.input.originalPrompt') }}
-                        </NText>
-                        <NText class="source-summary-text"
-                            v-if="originalPrompt"
-                            depth="3"
-                            style="font-size: 12px;"
-                        >
-                            {{ promptSummary }}
-                        </NText>
-                    </NFlex>
-                    <NFlex class="source-summary-group" align="center" :size="8">
-                        <PromptGardenInspirationPopover
-                            mode="image-image2image"
-                            :has-prompt="!!originalPrompt.trim()"
-                            :disabled="isPromptGardenGuideDisabled"
-                            test-id="image-image2image-prompt-garden-inspiration"
-                            @apply="handlePromptGardenImportConfirm"
-                            @open-import="showPromptGardenImport = true"
-                        />
-                        <NButton
-                            type="tertiary"
-                            size="small"
-                            ghost
-                            round
-                            @click="isInputPanelCollapsed = false; compactAutoFolded = false"
-                            :title="t('common.expand')"
-                        >
-                            <template #icon>
-                                <NIcon :size="16">
-                                    <UiChevronDown />
-                                </NIcon>
-                            </template>
-                        </NButton>
-                    </NFlex>
-                </NFlex>
-
-                <!-- 展开态：完整输入面板 -->
-                <div v-show="!sourceCollapsed" class="workspace-input-panel"><NSpace class="input-panel-stack" vertical :size="16">
+                <template #summary-extra>
+                    <PromptGardenInspirationPopover
+                        mode="image-image2image"
+                        :has-prompt="!!originalPrompt.trim()"
+                        :disabled="isPromptGardenGuideDisabled"
+                        test-id="image-image2image-prompt-garden-inspiration"
+                        @apply="handlePromptGardenImportConfirm"
+                        @open-import="showPromptGardenImport = true"
+                    />
+                </template>
+                <NSpace class="input-panel-stack" vertical :size="16">
                     <!-- 标题区域 -->
                     <NFlex class="input-panel-heading" justify="space-between" align="center" :wrap="false">
-                        <NText class="input-panel-title"
+                        <NText class="input-panel-title ui-panel-title"
                             :depth="1"
-                            style="font-size: 18px; font-weight: 500"
                             >{{
                                 t("imageWorkspace.input.originalPrompt")
                             }}</NText
@@ -89,12 +50,10 @@
                                 @open-import="showPromptGardenImport = true"
                             />
                             <NButton
-                                type="tertiary"
+                                quaternary
                                 size="small"
                                 @click="openFullscreen"
                                 :title="t('common.expand')"
-                                ghost
-                                round
                             >
                                 <template #icon>
                                     <NIcon :size="16">
@@ -104,10 +63,8 @@
                             </NButton>
                             <!-- 折叠按钮 -->
                             <NButton
-                                type="tertiary"
+                                quaternary
                                 size="small"
-                                ghost
-                                round
                                 @click="isInputPanelCollapsed = true"
                                 :title="t('common.collapse')"
                             >
@@ -151,64 +108,26 @@
                     />
 
                     <!-- 图片上传区域 - Image2Image 模式始终显示 -->
-                    <NSpace
-                        class="image-reference-row"
-                        vertical
-                        :size="8"
-                    >
-                        <NText
-                            :depth="2"
-                            style="font-size: 14px; font-weight: 500"
-                            >{{ t("imageWorkspace.input.image") }}</NText
-                        >
-                        <NFlex
-                            align="center"
-                            size="small"
-                            :style="{ flex: 1, gap: '8px' }"
-                        >
-                            <NButton
-                                data-testid="image-image2image-open-upload"
-                                :disabled="isOptimizing"
-                                @click="openUploadModal"
-                                size="medium"
-                            >
-                                <template #icon><UiFolderOpen /></template>
-                                {{ t("imageWorkspace.input.selectImage") }}
-                            </NButton>
-
-                            <!-- 缩略图显示区域 -->
-                            <div
-                                v-if="previewImageUrl"
-                                class="thumbnail-container"
-                            >
-                                <AppPreviewImage
-                                    data-testid="image-image2image-input-preview"
-                                    :src="previewImageUrl"
-                                    :style="{
-                                        width: '60px',
-                                        height: '60px',
-                                        borderRadius: '6px',
-                                        cursor: 'pointer',
-                                        objectFit: 'cover',
-                                        border: '1px solid #e0e0e6',
-                                    }"
-                                />
-                            </div>
-
-                            <!-- 删除按钮 -->
-                            <NButton
-                                v-if="previewImageUrl"
-                                @click="clearUploadedImage"
-                                :aria-label="t('common.delete')"
-                                :disabled="isOptimizing"
-                                size="medium"
-                                type="error"
-                                secondary
-                            >
-                                <UiX :size="14" />
-                            </NButton>
-                        </NFlex>
-                    </NSpace>
+                    <ReferenceImagePicker
+                        :items="referenceItems"
+                        :label="t('imageWorkspace.input.image')"
+                        :hint="t('imageWorkspace.upload.fileRequirements')"
+                        accept="image/png,image/jpeg"
+                        :multiple="false"
+                        :max="1"
+                        :replaceable="true"
+                        :compact="isCompact"
+                        :disabled="isOptimizing"
+                        :loading="isUploadingImage"
+                        upload-test-id="image-image2image-upload"
+                        list-test-id="image-image2image-card-list"
+                        card-test-id-prefix="image-image2image-card"
+                        upload-card-test-id="image-image2image-upload-card"
+                        preview-test-id="image-image2image-input-preview"
+                        replace-test-id="image-image2image-replace-image"
+                        @select-files="handleReferenceFilesSelected"
+                        @remove="clearUploadedImage"
+                    />
 
                     <!-- 控制面板 - 使用网格布局 -->
                     <OptimizationControls :compact="isCompact">
@@ -326,8 +245,8 @@
                                     }}
                                 </NButton></template>
               </OptimizationControls>
-                </NSpace></div>
-            </TestSourceLinkedCard>
+                </NSpace>
+            </CollapsibleSourceCard>
 
             <!-- 优化结果区域 - 使用与基础模式一致的卡片容器 -->
             </template>
@@ -369,21 +288,8 @@
                 />
             </TestSourceLinkedCard></template>
   </OptimizeWorkspaceLayout>
-            </div>
-
-            <div v-if="!isCompact"
-                class="split-divider"
-                role="separator"
-                tabindex="0"
-                :aria-valuemin="25"
-                :aria-valuemax="50"
-                :aria-valuenow="mainSplitLeftPct"
-                @pointerdown="onSplitPointerDown"
-                @keydown="onSplitKeydown"
-            />
-
-            <!-- 右侧：图像生成测试区域（图像模型，多列 variants） -->
-            <div v-show="!isCompact || mobileRegion === 'test'" :class="{ 'compact-test-region': isCompact }" ref="testPaneRef" class="split-pane" style="min-width: 0; height: 100%; overflow: hidden;">
+            </template>
+            <template #right>
                 <VariantTestWorkspaceLayout ref="testLayoutRef" :compact="isCompact" v-model:config-expanded="testConfigExpanded"
     :variants="mobileVariants" @run-all="runAllVariants"
     @scroll="rememberTestScroll">
@@ -395,40 +301,34 @@
                         @generate-values="handleGenerateValues"
                     /></template>
     <template #global-controls><TestWorkspaceToolbar v-model:count="testColumnCountModel"
-      :compact="isCompact" :running="isAnyVariantRunning" :can-use-four-columns="canUseFourColumns"
+      help-topic="image2image-workspace" :compact="isCompact" :running="isAnyVariantRunning" :can-use-four-columns="canUseFourColumns"
       run-test-id="image-image2image-test-run-all"
       @run="runAllVariants">
+      <template #actions>
+        <SaveTestResultExamplesBatchButton
+          sub-mode-key="image-image2image"
+          :content="optimizedPrompt || originalPrompt"
+          :original-content="originalPrompt"
+          function-mode="image"
+          image-sub-mode="image2image"
+          :variant-ids="saveExampleReadyVariantIds"
+          :disabled="isAnyVariantRunning"
+          test-id="save-test-examples-batch-image-image2image"
+        />
+      </template>
+      <template #utility>
+        <WorkspaceUtilityMenu docked :compact="isCompact"
+          :disabled="isOptimizing || isIterating || isAnyVariantRunning"
+          :source="resolveSourceAssetRef(session.origin, session.assetBinding)"
+          test-id="image-image2image-workspace-utility-menu"
+          @clear="handleClearContent"
+        />
+      </template>
     </TestWorkspaceToolbar></template>
-    <template #variant-controls><NCard class="test-variant-controls" size="small" :style="{ flexShrink: 0 }" :content-style="isCompact ? undefined : { padding: '12px' }">
+    <template #variant-controls><NCard v-if="isCompact" class="test-variant-controls" size="small" :style="{ flexShrink: 0 }">
                         <div class="variant-deck" :style="{ gridTemplateColumns: isCompact ? 'minmax(0, 1fr)' : testGridTemplateColumns }">
                             <div  v-for="id in activeVariantIds" :key="id" class="variant-cell">
-                                <TestVariantConfig :preview-source="() => readVariantSource(id)" v-if="!isCompact"
-                                  :label="getVariantLabel(id)" :version="variantVersionModels[id].value" :version-options="versionOptions"
-                                  :model-key="variantModelKeyModels[id].value"
-                                  :running="variantRunning[id]" :disabled="variantRunning[id]"
-                                  :run-disabled="variantRunning[id]"
-                                  :feedback-tone="variantSourceFeedback[id].tone" :feedback-key="variantSourceFeedback[id].key"
-                                  :version-test-id="getVariantVersionTestId(id)" :model-test-id="getVariantModelTestId(id)" :run-test-id="getVariantRunTestId(id)"
-                                  @update:version="handleVariantVersionChange(id, $event)"
-                                  @update:model-key="variantModelKeyModels[id].value = $event"
-                                  @preview="previewMobileSource(id)" @run="runVariant(id)" @config="() => appOpenModelManager && appOpenModelManager('image')">
-                                  <template #model>
-                                    <ImageModelSelector parameters :aria-label="getVariantLabel(id) + ' ' + t('test.model')"
-                                      :data-testid="getVariantModelTestId(id)"
-                                      :model-value="variantModelKeyModels[id].value"
-                                      @update:model-value="(value) => { variantModelKeyModels[id].value = String(value ?? '') }"
-                                      :options="imageModelOptions"
-                                      :placeholder="t('imageWorkspace.generation.imageModelPlaceholder')"
-                                      size="small"
-                                      :disabled="variantRunning[id]"
-                                      :show-config-action="!!appOpenModelManager"
-                                      @focus="refreshImageModels"
-                                      @config="() => appOpenModelManager && appOpenModelManager('image')"
-                                      style="min-width: 0; width: 100%;"
-                                    />
-                                  </template>
-                                </TestVariantConfig>
-                                <div v-else
+                                <div
                                     class="variant-cell__controls"
                                     :class="{ 'variant-cell__controls--stacked': useStackedVariantControls }"
                                 >
@@ -475,6 +375,34 @@
                                 class="variant-result-card"
                                 content-style="padding: 0; height: 100%; max-height: 100%; overflow: hidden;"
                             >
+                                <div v-if="!isCompact" class="ui-column-header">
+                                  <TestVariantConfig :preview-source="() => readVariantSource(id)"
+                                    :label="getVariantLabel(id)" :version="variantVersionModels[id].value" :version-options="versionOptions"
+                                    :model-key="variantModelKeyModels[id].value"
+                                    :running="variantRunning[id]" :disabled="variantRunning[id]"
+                                    :run-disabled="variantRunning[id]"
+                                    :feedback-tone="variantSourceFeedback[id].tone" :feedback-key="variantSourceFeedback[id].key"
+                                    :version-test-id="getVariantVersionTestId(id)" :model-test-id="getVariantModelTestId(id)" :run-test-id="getVariantRunTestId(id)"
+                                    @update:version="handleVariantVersionChange(id, $event)"
+                                    @update:model-key="variantModelKeyModels[id].value = $event"
+                                    @preview="previewMobileSource(id)" @run="runVariant(id)" @config="() => appOpenModelManager && appOpenModelManager('image')">
+                                    <template #model>
+                                      <ImageModelSelector parameters :aria-label="getVariantLabel(id) + ' ' + t('test.model')"
+                                        :data-testid="getVariantModelTestId(id)"
+                                        :model-value="variantModelKeyModels[id].value"
+                                        @update:model-value="(value) => { variantModelKeyModels[id].value = String(value ?? '') }"
+                                        :options="imageModelOptions"
+                                        :placeholder="t('imageWorkspace.generation.imageModelPlaceholder')"
+                                        size="small"
+                                        :disabled="variantRunning[id]"
+                                        :show-config-action="!!appOpenModelManager"
+                                        @focus="refreshImageModels"
+                                        @config="() => appOpenModelManager && appOpenModelManager('image')"
+                                        style="min-width: 0; width: 100%;"
+                                      />
+                                    </template>
+                                  </TestVariantConfig>
+                                </div>
                                 <MobileTestResultHeader v-if="isCompact" :variant="mobileVariants.find(item => item.id === id)!"
                                   :busy="isAnyVariantRunning" @run="runVariant(id)" />
                                 <div class="result-container">
@@ -552,10 +480,24 @@
                                             </NSpace>
                                         </template>
                                         <template v-else>
-                                            <NEmpty
-                                                :description="t('imageWorkspace.results.noGenerationResult')"
-                                                style="padding: 24px 12px;"
-                                            />
+                                            <StudioEmptyState
+                                                :icon="ImageIcon"
+                                                :title="isImageModelListReady && imageModelOptions.length === 0 ? t('imageWorkspace.results.noImageModelTitle') : t('imageWorkspace.results.noGenerationResult')"
+                                                :description="isImageModelListReady && imageModelOptions.length === 0 ? t('imageWorkspace.results.noImageModelDescription') : undefined"
+                                                :compact="isCompact"
+                                                surface="canvas"
+                                            >
+                                                <template v-if="isImageModelListReady && imageModelOptions.length === 0 && appOpenModelManager" #extra>
+                                                    <NButton
+                                                        size="small"
+                                                        type="primary"
+                                                        data-testid="image-empty-configure-model"
+                                                        @click="appOpenModelManager('image')"
+                                                    >
+                                                        {{ t('imageWorkspace.results.configureImageModel') }}
+                                                    </NButton>
+                                                </template>
+                                            </StudioEmptyState>
                                         </template>
                                     </div>
                                 </div>
@@ -563,8 +505,8 @@
                         </div>
                     </div></template>
   </VariantTestWorkspaceLayout>
-            </div>
-        </div>
+            </template>
+        </WorkspaceSplitShell>
     <WorkspaceRegionSwitch v-if="isCompact" v-model="mobileRegion" :optimizing="isOptimizing" :testing="isAnyVariantRunning" />
     <TestSourcePreview v-model:show="showMobileSource" :title="t('workspace.viewPrompt')" :content="mobileSourceContent"
       :editable="mobileSourceEditable" @edit="editMobileSource" />
@@ -617,62 +559,6 @@
             @confirm="confirmBatchApply"
         />
 
-        <!-- 图片上传弹窗 -->
-        <AdaptiveModal
-            data-testid="image-image2image-upload-modal"
-            v-model:show="showUploadModal"
-            preset="card"
-            :title="t('imageWorkspace.upload.title')"
-            style="width: min(500px, 90vw); max-width: 500px"
-        >
-            <div style="padding: 16px">
-                <n-upload
-                    data-testid="image-image2image-upload"
-                    :max="1"
-                    accept="image/png,image/jpeg"
-                    :show-file-list="true"
-                    @change="handleModalUploadChange"
-                    :disabled="isOptimizing"
-                >
-                    <n-upload-dragger>
-                        <div style="padding: 24px; text-align: center">
-                            <div style="font-size: 32px; margin-bottom: 12px">
-                                <UiFolderOpen :size="36" />
-                            </div>
-                            <n-text style="font-size: 14px">{{
-                                t("imageWorkspace.upload.dragText")
-                            }}</n-text>
-                            <n-p depth="3" style="margin-top: 8px; font-size: 12px">
-                                {{ t("imageWorkspace.upload.fileRequirements") }}
-                            </n-p>
-                        </div>
-                    </n-upload-dragger>
-                </n-upload>
-
-                <!-- 上传状态指示 -->
-                <div v-if="uploadStatus !== 'idle'" style="margin-top: 16px">
-                    <n-progress
-                        v-if="uploadStatus === 'uploading'"
-                        :percentage="uploadProgress"
-                        :show-indicator="true"
-                        status="info"
-                    />
-                    <n-alert
-                        v-else-if="uploadStatus === 'error'"
-                        :title="t('imageWorkspace.upload.uploadFailed')"
-                        type="error"
-                        size="small"
-                    />
-                    <n-alert
-                        v-else-if="uploadStatus === 'success'"
-                        :title="t('imageWorkspace.upload.uploadSuccess')"
-                        type="success"
-                        size="small"
-                    />
-                </div>
-            </div>
-        </AdaptiveModal>
-
         <!-- 子模式本地预览面板：不再依赖 PromptOptimizerApp 的全局预览状态 -->
         <PromptPreviewPanel
             v-model:show="showPromptPreview"
@@ -698,15 +584,16 @@ import OptimizationControls from '../OptimizationControls.vue'
 import TestWorkspaceToolbar from '../TestWorkspaceToolbar.vue'
 import TestVariantConfig from '../TestVariantConfig.vue'
 import ImageModelSelector from '../ImageModelSelector.vue'
-import { X as UiX, FolderOpen as UiFolderOpen, ChevronDown as UiChevronDown, Maximize2 as UiMaximize2, ChevronUp as UiChevronUp, Download as UiDownload, Copy as UiCopy } from '@lucide/vue'
-import AdaptiveModal from '../common/AdaptiveModal.vue'
+import { Image as ImageIcon, Maximize2 as UiMaximize2, ChevronUp as UiChevronUp, Download as UiDownload, Copy as UiCopy } from '@lucide/vue'
+import StudioEmptyState from '../common/StudioEmptyState.vue'
 import OptimizeWorkspaceLayout from '../common/OptimizeWorkspaceLayout.vue'
 import VariantTestWorkspaceLayout from '../common/VariantTestWorkspaceLayout.vue'
 import MobileTestResultHeader from '../common/MobileTestResultHeader.vue'
 import WorkspaceRegionSwitch from '../common/WorkspaceRegionSwitch.vue'
 import TestSourcePreview from '../common/TestSourcePreview.vue'
 import { useWorkspacePresentation } from '../../composables/ui/useWorkspacePresentation'
-import { useWorkspaceSplit } from '../../composables/ui/useWorkspaceSplit'
+import WorkspaceSplitShell from '../common/WorkspaceSplitShell.vue'
+import CollapsibleSourceCard from '../common/CollapsibleSourceCard.vue'
 import { useImageWorkspaceHistory } from '../../composables/workspaces/useImageWorkspaceHistory'
 import { useTestVariantBindings } from '../../composables/workspaces/useTestVariantBindings'
 import { useTestSourcePreview } from '../../composables/workspaces/useTestSourcePreview'
@@ -718,23 +605,14 @@ import {
     NCard,
     NButton,
     NInput,
-    NEmpty,
     NSpace,
-    NUpload,
-    NUploadDragger,
     NText,
     NFlex,
-    NP,
-    NProgress,
-    NAlert,
-
     NIcon,
-    type UploadFileInfo,
 } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import PromptPanelUI from "../PromptPanel.vue";
 import WorkspaceUtilityMenu from '../common/WorkspaceUtilityMenu.vue'
-import ThemedTooltip from '../common/ThemedTooltip.vue'
 import PromptGardenInspirationPopover from '../common/PromptGardenInspirationPopover.vue'
 import PromptGardenImportDialog from '../common/PromptGardenImportDialog.vue'
 import PromptPreviewPanel from "../PromptPreviewPanel.vue";
@@ -761,7 +639,9 @@ import { VariableAwareInput } from '../variable-extraction'
 import TemporaryVariablesPanel from '../variable/TemporaryVariablesPanel.vue'
 import VariableValuePreviewDialog from '../variable/VariableValuePreviewDialog.vue'
 import AppPreviewImage from '../media/AppPreviewImage.vue'
+import ReferenceImagePicker, { type ReferenceImageItem } from '../media/ReferenceImagePicker.vue'
 import SaveTestResultExampleButton from '../SaveTestResultExampleButton.vue'
+import SaveTestResultExamplesBatchButton from '../SaveTestResultExamplesBatchButton.vue'
 import { useTemporaryVariables } from '../../composables/variable/useTemporaryVariables'
 import { useVariableAwareInputBridge } from '../../composables/variable/useVariableAwareInputBridge'
 import { useTestVariableManager } from '../../composables/variable/useTestVariableManager'
@@ -775,6 +655,7 @@ import {
     buildPromptExecutionContext,
     hashString,
     hashVariables,
+    pickUsedVariables,
 } from '../../utils/prompt-variables'
 import {
     buildTestPanelVersionOptions,
@@ -912,8 +793,7 @@ const promptService = computed(() => services.value?.promptService)
 const isOptimizing = ref(false)
 const isAnalyzing = ref(false)
 const isIterating = ref(false)
-const uploadStatus = ref<'idle' | 'uploading' | 'success' | 'error'>('idle')
-const uploadProgress = ref(0)
+const isUploadingImage = ref(false)
 
 // 历史管理专用 ref（不写入 session store）
 const currentChainId = ref('')
@@ -1131,14 +1011,8 @@ const {
     rememberOptimizeScroll, rememberTestScroll,
     showOptimization, showOptimizationSection, showTestResult, resetMobileView,
   } = useWorkspacePresentation('image-image2image')
-const splitRootRef = ref<HTMLElement | null>(null)
-const testPaneRef = ref<HTMLElement | null>(null)
-
-const { mainSplitLeftPct, onSplitPointerDown, onSplitKeydown } = useWorkspaceSplit({
-  root: splitRootRef,
-  getPercent: () => session.layout.mainSplitLeftPct,
-  setPercent: percent => session.setMainSplitLeftPct(percent),
-})
+const splitShellRef = ref<InstanceType<typeof WorkspaceSplitShell> | null>(null)
+const testPaneRef = computed(() => splitShellRef.value?.rightPaneRef ?? null)
 
 const {
   testColumnCountModel, activeVariantIds, variantVersionModels, variantModelKeyModels,
@@ -1252,6 +1126,10 @@ const isAnyVariantRunning = computed(() =>
 )
 
 const getVariantLabel = (id: TestVariantId) => ({ a: 'A', b: 'B', c: 'C', d: 'D' }[id])
+// 可批量保存为示例的测试列：与单列保存按钮的可用条件保持一致
+const saveExampleReadyVariantIds = computed(() =>
+  activeVariantIds.value.filter((id) => hasVariantResult(id) && !variantRunning[id])
+)
 
 const handleVariantVersionChange = (id: TestVariantId, value: string | number) => {
     const selection = value as TestPanelVersionValue
@@ -1266,8 +1144,6 @@ const activateVariantSource = (id: TestVariantId) => {
     pulseSourceAreaForSelection(selection, resolved.resolvedVersion, 'change')
 }
 
-const getVariantResolvedVersion = (id: TestVariantId): number =>
-    resolvePromptForSelection(variantVersionModels[id].value).resolvedVersion
 
 const getVariantVersionTestId = (id: TestVariantId) => {
     if (id === 'a') return 'image-image2image-test-original-version-select'
@@ -1567,6 +1443,10 @@ const runVariant = async (
     const request = getVariantRequest(id)
     if (!request) return false
     const runFingerprint = getVariantFingerprint(id)
+    const runVersion = variantVersionModels[id].value
+    const resolvedPromptText = resolvePromptForSelection(runVersion).text
+    const usedParameters = pickUsedVariables([resolvedPromptText], mergedGenerationVariables.value)
+    const runInputImageId = session.inputImageId?.trim() || undefined
 
     variantRunning[id] = true
     try {
@@ -1585,6 +1465,15 @@ const runVariant = async (
     res.metadata = {
       providerId: usedModel?.providerId || '', modelId: usedModel?.modelId || '', configId: request.configId,
       ...res.metadata, prompt: request.prompt,
+      runSnapshot: {
+        prompt: resolvedPromptText,
+        modelKey: request.configId,
+        version: runVersion,
+        input: {
+          ...(usedParameters ? { parameters: usedParameters } : {}),
+          ...(runInputImageId ? { images: [{ kind: 'asset', assetId: runInputImageId }] } : {}),
+        },
+      },
     }
         const inputImageInfo = await createVariantInputImageInfo(request.inputImage)
         session.updateTestVariantResult(id, withVariantInputImageInfo(res, inputImageInfo))
@@ -1650,7 +1539,13 @@ const handleApplyPatch = (payload: { operation: PatchOperation }) => {
 // 输入区折叠状态（初始展开）
 const isInputPanelCollapsed = ref(false);
 const compactAutoFolded = ref(!!optimizedPrompt.value);
-const sourceCollapsed = computed(() => isInputPanelCollapsed.value || (isCompact.value && compactAutoFolded.value));
+const sourceCollapsed = computed({
+  get: () => isInputPanelCollapsed.value || (isCompact.value && compactAutoFolded.value),
+  set: (collapsed: boolean) => {
+    isInputPanelCollapsed.value = collapsed
+    if (!collapsed) compactAutoFolded.value = false
+  },
+});
 watch(optimizedPrompt, value => { if (!value && !isOptimizing.value) compactAutoFolded.value = false });
 
 // 提示词摘要（折叠态显示）
@@ -1662,14 +1557,7 @@ const promptSummary = computed(() => {
 });
 
 // 注入 App 层统一的 openTemplateManager / openModelManager / handleSaveFavorite 接口
-type TemplateEntryType =
-    | "optimize"
-    | "userOptimize"
-    | "iterate"
-    | "contextIterate"
-    | "text2imageOptimize"
-    | "image2imageOptimize"
-    | "imageIterate";
+type TemplateEntryType = Template['metadata']['templateType']
 
 const appOpenTemplateManager = inject<
     ((type?: TemplateEntryType) => void) | null
@@ -1711,89 +1599,53 @@ const selectedTemplateIdForSelect = computed<string>({
     },
 });
 
-// 弹窗状态
-const showUploadModal = ref(false);
+const referenceItems = computed<ReferenceImageItem[]>(() =>
+    previewImageUrl.value
+        ? [{
+            id: 'input-image',
+            src: previewImageUrl.value,
+            label: t('imageWorkspace.input.imageLabel', { index: 1 }),
+            alt: t('imageWorkspace.input.imageAlt', { index: 1 }),
+            removeAriaLabel: t('imageWorkspace.input.removeImageAriaLabel', { index: 1 }),
+        }]
+        : [],
+);
 
-// 弹窗相关方法
-const openUploadModal = () => {
-    showUploadModal.value = true;
-};
+const handleReferenceFilesSelected = async (files: File[]) => {
+    const file = files[0];
+    if (!file) return;
 
-// 文件上传处理
-interface ImageUploadChangePayload {
-    file: UploadFileInfo | null | undefined
-    fileList: UploadFileInfo[]
-    event?: Event
-}
-
-const handleUploadChange = async (data: ImageUploadChangePayload) => {
-    const fileEntry = data.file ?? null
-    const file = fileEntry?.file ?? null
-
-    if (!file) {
-        session.updateInputImage(null, '')
-        uploadStatus.value = 'idle'
-        uploadProgress.value = 0
-        await queueSessionSave()
-        return
-    }
-
-    // 验证文件类型
     if (!/image\/(png|jpeg)/.test(file.type)) {
-        toast.error(t('imageWorkspace.upload.fileTypeNotSupported'))
-        uploadStatus.value = 'error'
-        return
+        toast.error(t('imageWorkspace.upload.fileTypeNotSupported'));
+        return;
     }
 
-    uploadStatus.value = 'uploading'
-    uploadProgress.value = 10
-
-    const prepared = await prepareImageFiles([file])
-    if (!prepared) {
-        uploadStatus.value = 'idle'
-        uploadProgress.value = 0
-        return
-    }
-
-    const preparedFile = prepared[0].file
-    uploadProgress.value = 60
-
+    isUploadingImage.value = true;
     try {
+        const prepared = await prepareImageFiles([file]);
+        if (!prepared) return;
+
+        const preparedFile = prepared[0].file;
         const dataUrl = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader()
-            reader.onload = () => resolve(String(reader.result || ''))
-            reader.onerror = () => reject(reader.error || new Error('Failed to read image'))
-            reader.readAsDataURL(preparedFile)
-        })
-        const base64 = dataUrl.split(',')[1]
-        session.updateInputImage(base64, preparedFile.type)
-        await queueSessionSave()
-        uploadStatus.value = 'success'
-        uploadProgress.value = 100
-
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(reader.error || new Error('Failed to read image'));
+            reader.readAsDataURL(preparedFile);
+        });
+        const base64 = dataUrl.split(',')[1];
+        session.updateInputImage(base64, preparedFile.type);
+        await queueSessionSave();
     } catch (error) {
-        console.error('[ImageImage2ImageWorkspace] Failed to read uploaded image:', error)
-        toast.error(t('imageWorkspace.upload.readFailed'))
-        uploadStatus.value = 'error'
-    }
-}
-
-// 弹窗中的上传处理
-const handleModalUploadChange = async (data: ImageUploadChangePayload) => {
-    // 复用原有的上传逻辑
-    await handleUploadChange(data);
-    // 上传成功后关闭弹窗
-    if (uploadStatus.value === 'success') {
-        setTimeout(() => {
-            showUploadModal.value = false;
-        }, 1000);
+        console.error('[ImageImage2ImageWorkspace] Failed to read uploaded image:', error);
+        toast.error(t('imageWorkspace.upload.readFailed'));
+    } finally {
+        isUploadingImage.value = false;
     }
 };
 
-// 清除上传的图片 - 通过重新触发上传变更来清除
-const clearUploadedImage = () => {
-    // 调用上传变更处理器，传入空数据来清除图片
-    handleUploadChange({ file: null, fileList: [] });
+const clearUploadedImage = async () => {
+    session.updateInputImage(null, '');
+    await queueSessionSave();
 };
 
 const handleClearContent = () => {
@@ -2346,7 +2198,7 @@ const {
     }
   },
   onEdit: async (view) => {
-    if (view === 'original') { isInputPanelCollapsed.value = false; compactAutoFolded.value = false }
+    if (view === 'original') sourceCollapsed.value = false
     await showOptimizationSection(view)
   },
 })
@@ -2361,24 +2213,6 @@ defineExpose({
 </script>
 
 <style scoped>
-/* 缩略图容器样式 */
-.thumbnail-container {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-
-.thumbnail-container :deep(.n-image) {
-    transition: all 0.2s ease;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.thumbnail-container :deep(.n-image:hover) {
-    transform: scale(1.05);
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
-}
-
 .image-image2image-workspace {
     width: 100%;
     height: 100%;
@@ -2388,39 +2222,20 @@ defineExpose({
     overflow: visible;
 }
 
-.workspace-page-tools {
-    display: contents;
+
+.image-image2image-workspace:not(.compact-two-region) .variant-result-card {
+    border-color: var(--ui-border);
+    border-radius: var(--ui-radius-lg);
 }
 
-.image-image2image-split {
-    display: grid;
-    width: 100%;
-    height: 100%;
-    min-height: 0;
-    overflow: hidden;
+.image-image2image-workspace:not(.compact-two-region) .image-result-prompt {
+    border: 0;
+    background-color: var(--ui-surface-subtle);
+    border-radius: var(--ui-radius-lg);
 }
 
-.split-pane {
-    min-height: 0;
-}
-
-.header-utility-button {
-    border-radius: 999px;
-    font-weight: 500;
-}
-
-.split-divider {
-    cursor: col-resize;
-    background: var(--n-divider-color, rgba(0, 0, 0, 0.08));
-    border-radius: 999px;
-    margin: 6px 0;
-    transition: background 120ms ease;
-}
-
-.split-divider:hover,
-.split-divider:focus-visible {
-    background: var(--n-primary-color, rgba(59, 130, 246, 0.5));
-    outline: none;
+.ui-panel-title {
+    color: var(--ui-text-1);
 }
 
 .test-area-top {

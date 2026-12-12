@@ -1,25 +1,32 @@
 <!-- 输入面板组件 - 纯Naive UI实现 -->
 <template>
-    <NSpace vertical :size="16" class="input-panel-stack" :class="{ 'input-panel--compact': compact }">
+    <NSpace vertical :size="12" class="input-panel-stack" :class="{ 'input-panel--compact': compact }">
         <!-- 标题区域 -->
-        <NFlex class="input-panel-heading" justify="space-between" align="center" :wrap="false">
-            <NFlex class="input-panel-heading-group" align="center" :size="8">
-                <NText class="input-panel-title" :depth="1" style="font-size: 18px; font-weight: 500">{{
-                    label
-                }}</NText>
+        <NFlex class="input-panel-heading" justify="space-between" align="center" :wrap="false" :size="8">
+            <NFlex class="input-panel-heading-group" align="center" :wrap="false" :size="6">
+                <span class="input-panel-title ui-panel-title">{{ label }}</span>
                 <!-- 🆕 帮助提示图标 -->
                 <NPopover
                     v-if="helpText"
-                    trigger="hover"
+                    :show="helpPopoverOpen"
+                    trigger="manual"
                     placement="right"
                     :show-arrow="true"
+                    @clickoutside="closeHelpPopover"
                 >
                     <template #trigger>
                         <NButton
                             text
                             size="tiny"
-                            :focusable="false"
-                            style="cursor: help; opacity: 0.6"
+                            class="input-panel-help-trigger"
+                            :aria-label="helpText"
+                            :aria-expanded="helpPopoverOpen"
+                            @mouseenter="helpPopoverOpen = true"
+                            @mouseleave="handleHelpMouseLeave"
+                            @focus="helpPopoverOpen = true"
+                            @blur="closeHelpPopover"
+                            @click="toggleHelpPopover"
+                            @keydown.esc.stop="closeHelpPopover"
                         >
                             <template #icon>
                                 <NIcon :size="16">
@@ -28,24 +35,27 @@
                             </template>
                         </NButton>
                     </template>
-                    <div style="max-width: 320px; line-height: 1.6">
+                    <div
+                        class="input-panel-help-content"
+                        @mouseenter="helpPopoverOpen = true"
+                        @mouseleave="handleHelpMouseLeave"
+                    >
                         {{ helpText }}
                     </div>
                 </NPopover>
             </NFlex>
-            <NFlex class="input-panel-heading-group input-panel-heading-actions" align="center" :size="12">
+            <NFlex class="input-panel-heading-group input-panel-heading-actions" align="center" :wrap="false" :size="4">
                 <!-- 🆕 AI提取变量按钮（带文字） -->
                 <NButton
                     v-if="enableVariableExtraction && showExtractButton"
-                    type="tertiary"
+                    :secondary="!compact"
+                    :quaternary="compact"
                     size="small"
                     @click="$emit('extract-variables')"
                     :loading="extracting"
-              :disabled="disabled || extracting || !modelValue.trim()"
+                    :disabled="disabled || extracting || !modelValue.trim()"
                     :title="extracting ? $t('evaluation.variableExtraction.extracting') : $t('evaluation.variableExtraction.extractButton')"
                     :aria-label="$t('evaluation.variableExtraction.extractButton')"
-                    ghost
-                    round
                 >
                     <template #icon>
                         <NIcon :size="16">
@@ -57,12 +67,10 @@
                 <!-- 预览按钮 -->
                 <NButton
                     v-if="showPreview"
-                    type="tertiary"
+                    quaternary
                     size="small"
                     @click="$emit('open-preview')"
                     :title="$t('common.preview')"
-                    ghost
-                    round
                 >
                     <template #icon>
                         <NIcon :size="16">
@@ -70,14 +78,14 @@
                         </NIcon>
                     </template>
                 </NButton>
+                <!-- 标题栏前置动作插槽（位于全屏/折叠图标左侧） -->
+                <slot name="header-actions"></slot>
                 <!-- 全屏按钮 -->
                 <NButton
-                    type="tertiary"
+                    quaternary
                     size="small"
                     @click="openFullscreen"
                     :title="$t('common.expand')"
-                    ghost
-                    round
                 >
                     <template #icon>
                         <NIcon :size="16">
@@ -93,6 +101,7 @@
         <!-- 输入框 - 使用变量感知输入框 (支持变量提取) -->
         <VariableAwareInput
             v-if="enableVariableExtraction"
+            ref="variableInputRef"
             :model-value="modelValue"
             @update:model-value="$emit('update:modelValue', $event)"
             :placeholder="placeholder"
@@ -108,14 +117,18 @@
             :predefined-variable-values="predefinedVariableValues"
             @variable-extracted="handleVariableExtracted"
             @add-missing-variable="handleAddMissingVariable"
+            submit-on-mod-enter
+            @submit="handleShortcutSubmit"
         />
 
         <!-- 原生输入框 (不支持变量提取) -->
         <NInput
             v-else
+            ref="nativeInputRef"
             class="input-panel-primary-editor"
             :value="modelValue"
             @update:value="$emit('update:modelValue', $event)"
+            @keydown="handleInputKeydown"
             type="textarea"
             :placeholder="placeholder"
             :rows="4"
@@ -125,6 +138,8 @@
             show-count
             :data-testid="`${testIdPrefix}-input`"
         />
+
+        <slot v-if="$slots['input-extra']" name="input-extra" />
 
         <!-- 控制面板 -->
         <OptimizationControls :compact="compact" :model-label="modelLabel" :template-label="templateLabel">
@@ -138,6 +153,7 @@
                         v-if="showAnalyzeButton"
                         type="default"
                         size="medium"
+                        :title="$t('promptOptimizer.analyzeTooltip')"
                         :data-testid="`${testIdPrefix}-analyze-button`"
                         @click="$emit('analyze')"
                         :loading="analyzeLoading"
@@ -149,14 +165,15 @@
                     <NButton
                         type="primary"
                         size="medium"
+                        :title="submitShortcutTitle"
                         :data-testid="`${testIdPrefix}-optimize-button`"
                         :aria-label="compact ? buttonText : undefined"
                         :aria-busy="compact ? loading : undefined"
                         @click="$emit('submit')"
                         :loading="loading"
-                        :disabled="analyzeLoading || loading || disabled || !modelValue.trim()"
+                        :disabled="!canSubmit"
                     >
-                        {{ compact ? buttonText : loading ? loadingText : buttonText }}
+                        {{ compact ? (compactButtonText || buttonText) : loading ? loadingText : buttonText }}
                     </NButton>
                 </template>
         </OptimizationControls>
@@ -179,20 +196,20 @@
 <script setup lang="ts">
 import OptimizationControls from './OptimizationControls.vue'
 import { CircleHelp as UiCircleHelp, MessageSquareText as UiMessageSquareText, Eye as UiEye, Maximize2 as UiMaximize2 } from '@lucide/vue'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useWorkspaceLayout } from '../composables/ui/useWorkspaceLayout'
 const { compactInputRows } = useWorkspaceLayout()
 
 import {
     NInput,
     NButton,
-    NText,
     NSpace,
     NFlex,
     NIcon,
     NPopover,
 } from "naive-ui";
 import { useFullscreen } from '../composables/ui/useFullscreen';
+import { formatShortcutTitle, handleSubmitShortcut } from '../utils/keyboard-shortcuts';
 import FullscreenDialog from "./FullscreenDialog.vue";
 import { VariableAwareInput } from "./variable-extraction";
 
@@ -222,6 +239,7 @@ interface Props {
     templateLabel?: string;
     /** 提交按钮文本 */
     buttonText: string;
+    compactButtonText?: string;
     /** 加载中文本 */
     loadingText: string;
     /** 是否正在加载 */
@@ -311,6 +329,25 @@ const { isFullscreen, fullscreenValue, openFullscreen } = useFullscreen(
     (value) => emit("update:modelValue", value),
 );
 
+const canSubmit = computed(
+    () => !props.analyzeLoading && !props.loading && !props.disabled && Boolean(props.modelValue.trim()),
+);
+
+const submitShortcutTitle = computed(() =>
+    formatShortcutTitle(props.buttonText, 'submit'),
+);
+
+const handleShortcutSubmit = () => {
+    if (!canSubmit.value) return;
+    emit('submit');
+};
+
+const handleInputKeydown = (event: KeyboardEvent) => {
+    handleSubmitShortcut(event, () => emit('submit'), {
+        disabled: !canSubmit.value,
+    });
+};
+
 // 处理变量提取事件
 const handleVariableExtracted = (data: {
     variableName: string;
@@ -320,8 +357,79 @@ const handleVariableExtracted = (data: {
     emit("variable-extracted", data);
 };
 
+const helpPopoverOpen = ref(false)
+const helpPopoverPinned = ref(false)
+
+const toggleHelpPopover = () => {
+    helpPopoverPinned.value = !helpPopoverPinned.value
+    helpPopoverOpen.value = helpPopoverPinned.value
+}
+
+const closeHelpPopover = () => {
+    helpPopoverPinned.value = false
+    helpPopoverOpen.value = false
+}
+
+const handleHelpMouseLeave = () => {
+    if (!helpPopoverPinned.value) {
+        helpPopoverOpen.value = false
+    }
+}
+
+const variableInputRef = ref<{ focus?: () => void } | null>(null)
+const nativeInputRef = ref<{ focus?: () => void } | null>(null)
+
+const focusInput = () => {
+    if (props.enableVariableExtraction) {
+        variableInputRef.value?.focus?.();
+    } else {
+        nativeInputRef.value?.focus?.();
+    }
+};
+
+defineExpose({
+    focusInput,
+});
+
 // 处理添加缺失变量事件
 const handleAddMissingVariable = (varName: string) => {
     emit("add-missing-variable", varName);
 };
 </script>
+
+<style scoped>
+.input-panel-heading-group {
+    min-width: 0;
+}
+
+.input-panel-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.input-panel-heading-actions {
+    flex-shrink: 0;
+}
+
+.input-panel-help-trigger {
+    cursor: help;
+    color: var(--ui-text-2);
+    border-radius: var(--ui-radius-xs);
+    flex-shrink: 0;
+}
+
+.input-panel-help-trigger:hover,
+.input-panel-help-trigger:focus-visible {
+    color: var(--ui-text-1);
+}
+
+.input-panel-help-trigger:focus-visible {
+    box-shadow: var(--ui-focus-ring);
+}
+
+.input-panel-help-content {
+    max-width: 320px;
+    line-height: 1.6;
+}
+</style>

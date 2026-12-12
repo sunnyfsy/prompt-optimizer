@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CORE_SERVICE_KEYS } from '../../../src/constants/storage-keys'
 import { ImageAdapterRegistry } from '../../../src/services/image/adapters/registry'
+import { getDefaultImageModels } from '../../../src/services/image-model/defaults'
 import { ImageModelManager } from '../../../src/services/image-model/manager'
 import type { ImageModelConfig } from '../../../src/services/image/types'
 import { MemoryStorageProvider } from '../../../src/services/storage/memoryStorageProvider'
@@ -73,8 +74,8 @@ describe('ImageModelManager initialization behavior', () => {
 
   it('should refresh stored static model metadata to the latest adapter capabilities', async () => {
     await modelManager.ensureInitialized()
-    const existing = await modelManager.getConfig('image-seedream')
-    expect(existing).toBeDefined()
+    const existing = getDefaultImageModels(registry, () => '')['image-seedream']
+    await storageProvider.setItem(CORE_SERVICE_KEYS.IMAGE_MODELS, JSON.stringify({ [existing.id]: existing }))
 
     const storedSeedream: ImageModelConfig = {
       ...existing!,
@@ -100,22 +101,15 @@ describe('ImageModelManager initialization behavior', () => {
 
   it('should migrate exact legacy builtin image model ids', async () => {
     await modelManager.ensureInitialized()
+    const presets = getDefaultImageModels(registry, () => '')
     const defaults = {
-      openrouter: await modelManager.getConfig('image-openrouter-nanobanana'),
-      gemini: await modelManager.getConfig('image-gemini-nanobanana'),
-      openai: await modelManager.getConfig('image-openai-gpt'),
-      dashscope: await modelManager.getConfig('image-dashscope'),
-      seedream: await modelManager.getConfig('image-seedream-50-lite'),
-      grok: await modelManager.getConfig('image-grok-imagine')
+      openrouter: presets['image-openrouter-nanobanana'],
+      gemini: presets['image-gemini-nanobanana'],
+      openai: presets['image-openai-gpt'],
+      dashscope: presets['image-dashscope'],
+      seedream: presets['image-seedream'],
+      grok: presets['image-grok-imagine'],
     }
-    expect(
-      defaults.openrouter
-      && defaults.gemini
-      && defaults.openai
-      && defaults.dashscope
-      && defaults.seedream
-      && defaults.grok
-    ).toBeTruthy()
 
     await storageProvider.setItem(CORE_SERVICE_KEYS.IMAGE_MODELS, JSON.stringify({
       'image-openrouter-nanobanana': {
@@ -138,10 +132,28 @@ describe('ImageModelManager initialization behavior', () => {
         modelId: 'qwen-image-2.0',
         model: { ...defaults.dashscope!.model, id: 'qwen-image-2.0' }
       },
+      'image-seedream': {
+        ...defaults.seedream,
+        modelId: 'doubao-seedream-4-0-250828',
+        model: { ...defaults.seedream!.model, id: 'doubao-seedream-4-0-250828' },
+        paramOverrides: {
+          size: '4K',
+          sequential_image_generation: 'disabled',
+          response_format: 'b64_json',
+          watermark: false
+        }
+      },
       'image-seedream-50-lite': {
         ...defaults.seedream,
-        modelId: 'doubao-seedream-5-0-260128',
-        model: { ...defaults.seedream!.model, id: 'doubao-seedream-5-0-260128' }
+        id: 'image-seedream-50-lite',
+        name: 'Doubao Seedream 5.0 Lite',
+        modelId: 'doubao-seedream-5-0-lite-260128',
+        model: { ...defaults.seedream!.model, id: 'doubao-seedream-5-0-lite-260128' },
+        paramOverrides: {
+          size: '2048x2048',
+          output_format: 'webp',
+          tools: []
+        }
       },
       'image-grok-imagine': {
         ...defaults.grok,
@@ -157,14 +169,21 @@ describe('ImageModelManager initialization behavior', () => {
     expect((await reloadedManager.getConfig('image-gemini-nanobanana'))?.modelId).toBe('gemini-3.1-flash-image')
     expect((await reloadedManager.getConfig('image-openai-gpt'))?.modelId).toBe('gpt-image-2.5-flare')
     expect((await reloadedManager.getConfig('image-dashscope'))?.modelId).toBe('qwen-image-3.0-pro')
-    expect((await reloadedManager.getConfig('image-seedream-50-lite'))?.modelId).toBe('doubao-seedream-5-0-lite-260128')
+    const migratedSeedream = await reloadedManager.getConfig('image-seedream')
+    expect(migratedSeedream?.modelId).toBe('doubao-seedream-5-5-261028')
+    expect(migratedSeedream?.paramOverrides).toEqual({ size: '2K', watermark: false })
+
+    const migratedSeedreamLite = await reloadedManager.getConfig('image-seedream-50-lite')
+    expect(migratedSeedreamLite?.modelId).toBe('doubao-seedream-5-0-flash-260915')
+    expect(migratedSeedreamLite?.name).toBe('Doubao Seedream 5.0 Flash')
+    expect(migratedSeedreamLite?.paramOverrides).toEqual({ size: '2048x2048', watermark: false })
     expect((await reloadedManager.getConfig('image-grok-imagine'))?.modelId).toBe('grok-imagine-image-2.0')
   })
 
   it('should refresh embedded provider and model metadata when providerId/modelId are updated directly', async () => {
     await modelManager.ensureInitialized()
-    const existing = await modelManager.getConfig('image-seedream')
-    expect(existing).toBeDefined()
+    const existing = getDefaultImageModels(registry, () => '')['image-seedream']
+    await storageProvider.setItem(CORE_SERVICE_KEYS.IMAGE_MODELS, JSON.stringify({ [existing.id]: existing }))
     expect(existing?.providerId).toBe('seedream')
 
     await modelManager.updateConfig(existing!.id, {
@@ -256,8 +275,8 @@ describe('ImageModelManager initialization behavior', () => {
 
   it('should infer identity from legacy provider/model snapshots on read', async () => {
     await modelManager.ensureInitialized()
-    const existing = await modelManager.getConfig('image-seedream')
-    expect(existing).toBeDefined()
+    const existing = getDefaultImageModels(registry, () => '')['image-seedream']
+    await storageProvider.setItem(CORE_SERVICE_KEYS.IMAGE_MODELS, JSON.stringify({ [existing.id]: existing }))
 
     const legacySnapshot = {
       ...existing!,
@@ -280,8 +299,8 @@ describe('ImageModelManager initialization behavior', () => {
 
   it('should export legacy provider/model snapshots with repaired identity fields', async () => {
     await modelManager.ensureInitialized()
-    const existing = await modelManager.getConfig('image-seedream')
-    expect(existing).toBeDefined()
+    const existing = getDefaultImageModels(registry, () => '')['image-seedream']
+    await storageProvider.setItem(CORE_SERVICE_KEYS.IMAGE_MODELS, JSON.stringify({ [existing.id]: existing }))
 
     const legacySnapshot = {
       ...existing!,

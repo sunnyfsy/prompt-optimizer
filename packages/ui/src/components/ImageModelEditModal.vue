@@ -5,7 +5,6 @@
     :show="show"
     preset="card"
     :title="isCompact ? undefined : (isEditing ? t('modelManager.editModel') : t('modelManager.addImageModel'))"
-    :style="{ width: '80vw', maxWidth: '820px' }"
     size="large"
     :bordered="false"
     :segmented="true"
@@ -21,182 +20,221 @@
         <span>{{ isEditing ? t('modelManager.editModel') : t('modelManager.addImageModel') }}</span>
       </div>
     </template>
-    <form class="image-model-editor-form" :class="{ 'image-model-editor-form--compact': isCompact }" @submit.prevent="save">
+    <form class="image-model-editor-form" :class="isCompact ? 'image-model-editor-form--compact' : 'model-form--desktop'" @submit.prevent="save">
         <NForm :label-placement="isCompact ? 'top' : 'left'" :label-width="isCompact ? undefined : 'auto'" :show-feedback="!isCompact" size="small">
-          <!-- Basic editable fields share one compact row without creating another draft. -->
-          <div :class="{ 'image-model-editor-identity': isCompact }">
-          <NFormItem :label="t('image.config.displayName.label')">
-            <NInput v-model:value="configForm.name" :placeholder="t('image.config.displayName.placeholder')" required />
-          </NFormItem>
+          <section class="model-section">
+            <h3 v-if="!isCompact" class="ui-panel-title">{{ t('contextEditor.basicInfo') }}</h3>
+            <div :class="isCompact ? 'image-model-editor-identity' : 'model-identity-row'">
+              <NFormItem label-placement="top" :label="t('image.config.displayName.label')">
+                <NInput v-model:value="configForm.name" :placeholder="t('image.config.displayName.placeholder')" required />
+              </NFormItem>
 
-          <NFormItem :label="t('image.config.enabledStatus.label')">
-            <NCheckbox v-model:checked="configForm.enabled"></NCheckbox>
-          </NFormItem>
-          </div>
+              <NFormItem label-placement="top" :label="t('image.config.enabledStatus.label')">
+                <NCheckbox v-model:checked="configForm.enabled"></NCheckbox>
+              </NFormItem>
+            </div>
+          </section>
+          <NDivider v-if="isCompact" class="model-section-divider" />
+          <section class="model-section">
+            <h3 v-if="!isCompact" class="ui-panel-title">{{ t('image.provider.section') }}</h3>
+            <NFormItem :label="t('image.provider.label')">
+              <NSelect
+                v-if="isCompact"
+                :ref="providerMenu.selectRef"
+                v-bind="providerMenu.attrs.value"
+                data-testid="image-model-provider-select"
+                :value="configForm.providerId"
+                :options="mobileProviderOptions"
+                :loading="isLoadingProviders"
+                :aria-label="t('image.provider.label')"
+                filterable
+                @update:value="onMobileProviderChange"
+                @update:show="providerMenu.onUpdateShow"
+              />
+              <ProviderPillSelect
+                v-else
+                v-model:value="configForm.providerId"
+                :options="providerOptions"
+                :loading="isLoadingProviders"
+                :aria-label="t('image.provider.label')"
+                :more-label="t('modelManager.provider.more')"
+                :label-overrides="providerLabelOverrides"
+                @update:value="onProviderChange"
+              />
+            </NFormItem>
 
-          <!-- 提供商配置区域 -->
-          <NDivider :style="{ margin: isCompact ? '8px 0' : '12px 0 8px 0' }" />
-          <NH4 v-if="!isCompact" style="margin: 0 0 12px 0; font-size: 14px;">{{ t('image.provider.section') }}</NH4>
 
-          <NFormItem :label="t('image.provider.label')">
-            <NSelect
-              v-if="isCompact"
-              :ref="providerMenu.selectRef"
-              v-bind="providerMenu.attrs.value"
-              data-testid="image-model-provider-select"
-              :value="configForm.providerId"
-              :options="mobileProviderOptions"
-              :loading="isLoadingProviders"
-              :aria-label="t('image.provider.label')"
-              filterable
-              @update:value="onMobileProviderChange"
-              @update:show="providerMenu.onUpdateShow"
-            />
-            <ProviderPillSelect
-              v-else
-              v-model:value="configForm.providerId"
-              :options="providerOptions"
-              :loading="isLoadingProviders"
-              :aria-label="t('image.provider.label')"
-              :more-label="t('modelManager.provider.more')"
-              :label-overrides="providerLabelOverrides"
-              @update:value="onProviderChange"
-            />
-          </NFormItem>
+            <NFormItem v-for="field in connectionFields" :key="field.name" :label="t(field.labelKey)">
+              <template v-if="field.name === 'apiKey'" #label>
+                <NSpace align="center" :size="4">
+                  <span>{{ t(field.labelKey) }}</span>
+                  <NButton
+                    v-if="currentProviderApiKeyUrl"
+                    text
+                    size="tiny"
+                    type="primary"
+                    tag="a"
+                    :href="currentProviderApiKeyUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="api-key-link"
+                    :title="t('modelManager.getApiKey')"
+                  >
+                    <template #icon>
+                      <ExternalLinkIcon />
+                    </template>
+                  </NButton>
+                </NSpace>
+              </template>
 
-
-          <!-- 动态连接配置字段 -->
-          <NFormItem v-for="field in connectionFields" :key="field.name" :label="t(field.labelKey)">
-            <template v-if="field.name === 'apiKey'" #label>
-              <NSpace align="center" :size="4">
-                <span>{{ t(field.labelKey) }}</span>
-                <NButton
-                  v-if="currentProviderApiKeyUrl"
-                  text
-                  size="tiny"
-                  type="primary"
-                  tag="a"
-                  :href="currentProviderApiKeyUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style="padding: 0 4px;"
-                  :title="t('modelManager.getApiKey')"
+              <template v-if="field.type === 'string'">
+                <NInput
+                  v-model:value="configForm.connectionConfig![field.name]"
+                  :type="field.name.toLowerCase().includes('key') ? 'password' : 'text'"
+                  :placeholder="field.placeholder"
+                  :required="field.required"
+                  :autocomplete="field.name.toLowerCase().includes('key') ? 'new-password' : 'on'"
+                  @update:value="onConnectionConfigChange"
+                />
+              </template>
+              <template v-else-if="field.type === 'number'">
+                <NInputNumber
+                  v-model:value="configForm.connectionConfig![field.name]"
+                  :placeholder="field.placeholder"
+                  :required="field.required"
+                  @update:value="onConnectionConfigChange"
+                />
+              </template>
+              <template v-else-if="field.type === 'boolean'">
+                <NCheckbox
+                  v-model:checked="configForm.connectionConfig![field.name]"
+                  @update:checked="onConnectionConfigChange"
                 >
-                  <template #icon>
-                    <ExternalLinkIcon />
-                  </template>
-                </NButton>
-              </NSpace>
-            </template>
+                  {{ t(field.descriptionKey) }}
+                </NCheckbox>
+              </template>
+            </NFormItem>
 
-            <template v-if="field.type === 'string'">
-              <NInput
-                v-model:value="configForm.connectionConfig![field.name]"
-                :type="field.name.toLowerCase().includes('key') ? 'password' : 'text'"
-                :placeholder="field.placeholder"
-                :required="field.required"
-                :autocomplete="field.name.toLowerCase().includes('key') ? 'new-password' : 'on'"
-                @update:value="onConnectionConfigChange"
-              />
-            </template>
-            <template v-else-if="field.type === 'number'">
-              <NInputNumber
-                v-model:value="configForm.connectionConfig![field.name]"
-                :placeholder="field.placeholder"
-                :required="field.required"
-                @update:value="onConnectionConfigChange"
-              />
-            </template>
-            <template v-else-if="field.type === 'boolean'">
-              <NCheckbox
-                v-model:checked="configForm.connectionConfig![field.name]"
-                @update:checked="onConnectionConfigChange"
+            <NSpace v-if="!isCompact" align="center">
+              <NButton
+                @click="handleTestConnection"
+                :loading="isTestingConnection"
+                :disabled="!canTestConnection"
+                secondary
+                type="info"
+                size="small"
               >
-                {{ t(field.descriptionKey) }}
-              </NCheckbox>
-            </template>
-          </NFormItem>
+                <template #icon>
+                  <UiLink />
+                </template>
+                {{ t('image.connection.test') }}
+              </NButton>
 
-          <!-- 代理配置通过 connectionFields 动态渲染，并基于可用性过滤，不再单独渲染 -->
-
-          <!-- 模型配置区域 -->
-          <NDivider :style="{ margin: isCompact ? '8px 0' : '12px 0 8px 0' }" />
-          <NH4 v-if="!isCompact" style="margin: 0 0 12px 0; font-size: 14px;">{{ t('image.model.section') }}</NH4>
-
-          <NFormItem :label="t('image.model.label')">
-            <NSpace class="image-model-picker-row" item-class="image-model-picker-item" align="center" style="width: 100%;">
-              <ModelIdSelector
-                data-testid="image-model-id-select"
-                class="image-model-select"
-                v-model:value="configForm.modelId"
-                :options="modelOptions"
-                :group-label="selectedProvider?.name"
-                :placeholder="t('image.model.placeholder')"
-                :loading="isLoadingModels"
-                :style="isCompact ? { minWidth: 0, width: '100%' } : { flex: 1, minWidth: '300px', maxWidth: '500px' }"
-                clearable
-                @update:value="handleModelChange"
-              />
-
-              <ThemedTooltip
-                :label="refreshButtonTooltip"
-                :disabled="canRefreshModels"
-                :show-arrow="false"
+              <NTag
+                v-if="connectionStatus"
+                :type="connectionStatus.type as 'success' | 'error' | 'info' | 'warning' | 'default'"
+                :bordered="false"
+                size="small"
               >
-                <NButton
-                  @click="refreshModels"
+                {{ t(connectionStatus.messageKey) }}
+                <span v-if="testResult?.testType" class="image-test-type">
+                  ({{ t(testResult.testType === 'image2image' ? 'image.connection.functionTestImageToImage' : 'image.connection.functionTestTextToImage') }})
+                </span>
+              </NTag>
+
+              <AppPreviewImage
+                v-if="testResult?.image && connectionStatus?.type === 'success'"
+                :src="testResult.image.url || (testResult.image.b64?.startsWith('data:') ? testResult.image.b64 : `data:${testResult.image.mimeType || 'image/png'};base64,${testResult.image.b64}`)"
+                width="32"
+                height="32"
+                object-fit="cover"
+                class="image-test-thumbnail"
+                :preview-disabled="false"
+                :alt="t('image.connection.testImagePreview')"
+              />
+            </NSpace>
+            <NText v-if="!isCompact && connectionStatus?.detail" depth="3" class="image-test-detail">
+              {{ connectionStatus.detail }}
+            </NText>
+          </section>
+          <NDivider v-if="isCompact" class="model-section-divider" />
+          <section class="model-section">
+            <h3 v-if="!isCompact" class="ui-panel-title">{{ t('image.model.section') }}</h3>
+            <NFormItem :label="t('image.model.label')">
+              <NSpace class="image-model-picker-row" item-class="image-model-picker-item" align="center">
+                <ModelIdSelector
+                  data-testid="image-model-id-select"
+                  class="image-model-select"
+                  v-model:value="configForm.modelId"
+                  :options="modelOptions"
+                  :group-label="selectedProvider?.name"
+                  :placeholder="t('image.model.placeholder')"
                   :loading="isLoadingModels"
-                  :aria-label="t('image.model.refreshTooltip')"
-                  :disabled="!canRefreshModels"
-                  circle
-                  secondary
-                  type="primary"
-                  size="small"
-                  style="flex-shrink: 0;"
+                  clearable
+                  @update:value="handleModelChange"
+                />
+
+                <ThemedTooltip
+                  :label="refreshButtonTooltip"
+                  :disabled="canRefreshModels"
+                  :show-arrow="false"
                 >
-                  <template #icon>
-                    <UiRefreshCw style="width: 14px; height: 14px;" />
-                  </template>
-                </NButton>
-              </ThemedTooltip>
-            </NSpace>
-          </NFormItem>
+                  <NButton
+                    @click="refreshModels"
+                    :loading="isLoadingModels"
+                    :aria-label="t('image.model.refreshTooltip')"
+                    :disabled="!canRefreshModels"
+                    circle
+                    secondary
+                    type="primary"
+                    size="small"
+                    class="refresh-model-button"
+                  >
+                    <template #icon>
+                      <UiRefreshCw :size="14" />
+                    </template>
+                  </NButton>
+                </ThemedTooltip>
+              </NSpace>
+            </NFormItem>
 
 
-          <!-- 选中模型的能力标签显示 - 简化为单行 -->
-          <NFormItem v-if="selectedModel" :label="t('image.model.capabilities')">
-            <NSpace wrap>
-              <NTag v-if="selectedModel.capabilities?.text2image" type="success" size="small" :bordered="false">
-                {{ t('image.capability.text2image') }}
-              </NTag>
-              <NTag v-if="selectedModel.capabilities?.image2image" type="info" size="small" :bordered="false">
-                {{ t('image.capability.image2image') }}
-              </NTag>
-              <NTag v-if="(selectedModel.capabilities as any)?.highResolution" type="primary" size="small" :bordered="false">
-                {{ t('image.capability.highResolution') }}
-              </NTag>
-            </NSpace>
-          </NFormItem>
+            <NFormItem v-if="selectedModel" :label="t('image.model.capabilities')">
+              <NSpace wrap>
+                <NTag v-if="selectedModel.capabilities?.text2image" type="success" size="small" :bordered="false">
+                  {{ t('image.capability.text2image') }}
+                </NTag>
+                <NTag v-if="selectedModel.capabilities?.image2image" type="info" size="small" :bordered="false">
+                  {{ t('image.capability.image2image') }}
+                </NTag>
+                <NTag v-if="(selectedModel.capabilities as any)?.highResolution" type="primary" size="small" :bordered="false">
+                  {{ t('image.capability.highResolution') }}
+                </NTag>
+              </NSpace>
+            </NFormItem>
 
-          <NFormItem v-if="outputFormatDefinition" :label="t('image.params.outputFormat.label')">
-            <NSelect
-              data-testid="image-output-format-select"
-              :value="outputFormat"
-              :options="outputFormatOptions"
-              :aria-label="t('image.params.outputFormat.label')"
-              @update:value="updateOutputFormat"
+            <NFormItem v-if="outputFormatDefinition" :label="t('image.params.outputFormat.label')">
+              <NSelect
+                data-testid="image-output-format-select"
+                :value="outputFormat"
+                :options="outputFormatOptions"
+                :placeholder="t('localParameters.default')"
+                :aria-label="t('image.params.outputFormat.label')"
+                clearable
+                @update:value="updateOutputFormat"
+              />
+            </NFormItem>
+          </section>
+          <NDivider v-if="isCompact" class="model-section-divider" />
+          <div class="model-section model-section--advanced">
+            <ModelAdvancedSection
+              mode="image"
+              :provider-type="selectedProviderId"
+              :parameter-definitions="advancedParameterDefinitions"
+              :param-overrides="advancedParamOverrides"
+              @update:paramOverrides="updateAdvancedParamOverrides"
             />
-          </NFormItem>
-
-          <!-- 高级参数配置区域 -->
-          <NDivider :style="{ margin: isCompact ? '8px 0' : '12px 0 8px 0' }" />
-          <ModelAdvancedSection
-            mode="image"
-            :provider-type="selectedProviderId"
-            :parameter-definitions="advancedParameterDefinitions"
-            :param-overrides="advancedParamOverrides"
-            @update:paramOverrides="updateAdvancedParamOverrides"
-          />
+          </div>
         </NForm>
     </form>
 
@@ -224,62 +262,13 @@
         </div>
       </div>
       <template v-else>
-      <ModelNetworkStatus style="margin-bottom: 8px" />
-      <NSpace justify="space-between" align="center" style="width: 100%;">
-        <!-- 左侧：连接测试 -->
-        <NSpace align="center">
-          <NButton
-            @click="handleTestConnection"
-            :loading="isTestingConnection"
-            :disabled="!canTestConnection"
-            secondary
-            type="info"
-            size="small"
-          >
-            <template #icon>
-              <UiLink />
-            </template>
-            {{ t('image.connection.test') }}
-          </NButton>
-
-          <NTag
-            v-if="connectionStatus"
-            :type="connectionStatus.type as 'success' | 'error' | 'info' | 'warning' | 'default'"
-            :bordered="false"
-            size="small"
-          >
-            {{ t(connectionStatus.messageKey) }}
-            <span v-if="testResult?.testType" style="margin-left: 4px;">
-              ({{ t(testResult.testType === 'image2image' ? 'image.connection.functionTestImageToImage' : 'image.connection.functionTestTextToImage') }})
-            </span>
-          </NTag>
-
-          <!-- 测试结果图片缩略图 -->
-          <AppPreviewImage
-            v-if="testResult?.image && connectionStatus?.type === 'success'"
-            :src="testResult.image.url || (testResult.image.b64?.startsWith('data:') ? testResult.image.b64 : `data:${testResult.image.mimeType || 'image/png'};base64,${testResult.image.b64}`)"
-            width="32"
-            height="32"
-            object-fit="cover"
-            :style="{ borderRadius: '4px', border: '1px solid var(--n-border-color)' }"
-            :preview-disabled="false"
-            :alt="t('image.connection.testImagePreview')"
-          />
-        </NSpace>
-
-        <!-- 右侧：取消/保存按钮 -->
-        <NSpace>
+        <ModelNetworkStatus class="model-network-status" />
+        <NSpace justify="end" align="center">
           <NButton @click="close()">{{ t('common.cancel') }}</NButton>
           <NButton type="primary" @click="save" :loading="isSaving" :disabled="!canSave">
             {{ isEditing ? t('common.update') : t('common.save') }}
           </NButton>
         </NSpace>
-      </NSpace>
-
-      <!-- 连接状态详细信息显示在按钮区域下方 -->
-      <NText v-if="connectionStatus?.detail" depth="3" style="font-size: 12px; margin-top: 8px; display: block;">
-        {{ connectionStatus.detail }}
-      </NText>
       </template>
     </template>
   </AdaptiveModal>
@@ -296,7 +285,7 @@ import { useI18n } from 'vue-i18n'
 import {
   NSpace, NInput, NInputNumber,
   NCheckbox, NSelect, NButton, NTag, NText,
-  NDivider, NH4, NForm, NFormItem, useDialog
+  NDivider, NForm, NFormItem, useDialog
 } from 'naive-ui'
 import { useImageModelManager } from '../composables/model/useImageModelManager'
 import { useToast } from '../composables/ui/useToast'
@@ -385,7 +374,7 @@ const outputFormatDefinition = computed(() =>
 )
 const outputFormat = computed(() => {
   const value = configForm.value.paramOverrides?.output_format
-  return typeof value === 'string' && value ? value : 'png'
+  return typeof value === 'string' && value ? value : null
 })
 const outputFormatOptions = computed(() =>
   (outputFormatDefinition.value?.allowedValues || []).map((value, index) => ({
@@ -414,8 +403,14 @@ const updateAdvancedParamOverrides = (value: Record<string, unknown>) => {
   )
   updateParamOverrides({ ...hiddenOverrides, ...value })
 }
-const updateOutputFormat = (value: string) => {
-  updateParamOverrides({ ...configForm.value.paramOverrides, output_format: value })
+const updateOutputFormat = (value: string | null) => {
+  const overrides = { ...configForm.value.paramOverrides }
+  if (value === null) {
+    delete overrides.output_format
+  } else {
+    overrides.output_format = value
+  }
+  updateParamOverrides(overrides)
 }
 
 // 获取当前选择的 Provider 的 API Key URL
@@ -435,7 +430,7 @@ const handleTestConnection = async () => {
       const providerName = selectedProvider.value.name || selectedProvider.value.id || 'Unknown'
       dialog.warning({
         title: t('modelManager.corsRestrictedTag'),
-        content: () => h('div', { style: 'white-space: pre-line;' }, t('modelManager.corsRestrictedConfirm', { provider: providerName })),
+        content: () => h('div', { class: 'image-model-cors-message' }, t('modelManager.corsRestrictedConfirm', { provider: providerName })),
         positiveText: t('common.confirm'),
         negativeText: t('common.cancel'),
         // Don't block dialog close while the async test runs.
@@ -631,6 +626,10 @@ const resetFormData = () => {
 }
 
 const onProviderChange = async (providerId: string, autoSelectFirstModel?: boolean) => {
+  const previousProviderName = providers.value.find(provider => provider.id === configForm.value.providerId)?.name
+  if (!isEditing.value && (!configForm.value.name || configForm.value.name === previousProviderName)) {
+    configForm.value.name = providers.value.find(provider => provider.id === providerId)?.name || ''
+  }
   await handleProviderChange(providerId, autoSelectFirstModel)
 }
 
@@ -710,7 +709,7 @@ watch([() => props.show, () => props.configId, () => props.initialConfig], async
       resetFormData()
       const firstProvider = providers.value[0]
       if (firstProvider) {
-        await handleProviderChange(firstProvider.id)
+        await onProviderChange(firstProvider.id)
         await nextTick()
         if (!isCurrent()) return
         const firstModel = models.value[0]
@@ -725,9 +724,103 @@ watch([() => props.show, () => props.configId, () => props.initialConfig], async
 </script>
 
 <style scoped>
+:global(.n-modal.image-model-edit-modal) {
+  width: 80vw;
+  max-width: 820px;
+}
+
+:global(.image-model-cors-message) {
+  white-space: pre-line;
+}
+
+.model-section-divider.n-divider {
+  margin: var(--ui-space-3) 0 var(--ui-space-2);
+}
+
+.model-section-divider :deep(.n-divider__line) {
+  background-color: var(--ui-divider);
+}
+
+.model-form--desktop .model-section {
+  min-width: 0;
+  margin-bottom: var(--ui-space-3);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-surface);
+}
+
+.model-form--desktop .ui-panel-title {
+  margin: 0 0 var(--ui-space-3);
+  padding-bottom: var(--ui-space-2);
+  border-bottom: 1px solid var(--ui-divider);
+}
+
+.model-identity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7em, auto);
+  gap: var(--ui-space-4);
+  align-items: start;
+}
+
+.model-form--desktop .model-section--advanced {
+  margin-bottom: 0;
+  background: var(--ui-surface-subtle);
+}
+
+.api-key-link {
+  padding: 0 var(--ui-space-1);
+}
+
+.image-model-picker-row {
+  width: 100%;
+}
+
+.image-model-picker-row :deep(.image-model-select) {
+  flex: 1;
+  min-width: 300px;
+  max-width: 500px;
+}
+
+.refresh-model-button {
+  flex-shrink: 0;
+}
+
+.model-network-status {
+  margin-bottom: var(--ui-space-2);
+}
+
+.image-model-editor-form--compact .model-section-divider {
+  margin: var(--ui-space-2) 0;
+}
+
+.image-model-editor-form--compact :deep(.image-model-select) {
+  flex: initial;
+  min-width: 0;
+  max-width: none;
+  width: 100%;
+}
+
+.image-test-type {
+  margin-inline-start: var(--ui-space-1);
+}
+
+.image-test-thumbnail {
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-xs);
+}
+
+.image-test-detail {
+  display: block;
+  margin-top: var(--ui-space-2);
+  color: var(--ui-text-3);
+  font-size: var(--ui-text-xs);
+}
+
 /* The modal card is teleported; use the explicit compact owner for its public slots. */
 :global(.workspace-compact .image-model-edit-modal--compact.adaptive-modal-page > .n-card-header) {
-  padding: 8px 12px;
+  padding: var(--ui-space-2) var(--ui-space-3);
   min-height: 56px;
 }
 
@@ -737,15 +830,15 @@ watch([() => props.show, () => props.configId, () => props.initialConfig], async
 
 :global(.workspace-compact .image-model-edit-modal--compact.adaptive-modal-page > .n-card__footer),
 :global(.workspace-compact .image-model-edit-modal--compact.adaptive-modal-page > .n-card__action) {
-  padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+  padding: 10px var(--ui-space-3) max(10px, env(safe-area-inset-bottom));
 }
 
 .image-model-editor-heading {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--ui-space-1);
   min-width: 0;
-  font-size: 16px;
+  font-size: var(--ui-text-lg);
 }
 
 .image-model-editor-form--compact :deep(.n-form-item) {
@@ -764,12 +857,12 @@ watch([() => props.show, () => props.configId, () => props.initialConfig], async
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
+  gap: var(--ui-space-3);
 }
 
 .image-model-editor-footer {
   display: grid;
-  gap: 8px;
+  gap: var(--ui-space-2);
 }
 
 .image-model-editor-primary-actions {
@@ -782,7 +875,7 @@ watch([() => props.show, () => props.configId, () => props.initialConfig], async
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--ui-text-xs);
 }
 
 .image-model-editor-status {

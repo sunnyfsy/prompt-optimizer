@@ -50,7 +50,8 @@ describe('useTextModelManager', () => {
         configurable: true, value: createDesktopServiceBridge({ modelManager: backend }),
       })
     }
-    let testedConfig: TextModelConfig | undefined
+    let testedProviderId: string | undefined
+    let testedDraft: { providerId?: string; modelId?: string; paramOverrides?: Record<string, unknown>; connectionConfig?: TextModelConfig['connectionConfig'] } | undefined
     const Harness = defineComponent({
       setup: () => ({ manager: useTextModelManager() }),
       template: '<div />',
@@ -59,7 +60,10 @@ describe('useTextModelManager', () => {
       modelManager: platform === 'desktop' ? new ElectronModelManagerProxy() : backend,
       textAdapterRegistry: registry,
       llmService: {
-        testConnection: vi.fn(async (id: string) => { testedConfig = await backend.getModel(id) }),
+        testConnection: vi.fn(async (id: string, draft?: typeof testedDraft) => {
+          testedProviderId = id
+          testedDraft = draft
+        }),
         fetchModelList: vi.fn().mockResolvedValue([]),
       },
     }) } } })
@@ -72,9 +76,11 @@ describe('useTextModelManager', () => {
         await nextTick()
       }
       await manager.testFormConnection()
-      expect(testedConfig).toBeDefined()
-      expect(testedConfig?.connectionConfig.apiKey || '').toBe(clear ? '' : 'fixture-key')
-      expect(testedConfig?.connectionConfig.customHeaders).toEqual(clear ? undefined : { 'X-Old': 'value' })
+      expect(testedProviderId).toBe('connection-clears')
+      expect(testedDraft?.connectionConfig).toBeDefined()
+      expect(testedDraft?.connectionConfig?.apiKey || '').toBe(clear ? '' : 'fixture-key')
+      expect(testedDraft?.connectionConfig?.customHeaders).toEqual(clear ? undefined : { 'X-Old': 'value' })
+      expect((await backend.getAllModels()).some(m => m.id.startsWith('temp-test-'))).toBe(false)
       await manager.saveForm()
       const saved = await backend.getModel('connection-clears')
       expect(saved?.connectionConfig.apiKey).toBe(clear ? undefined : 'fixture-key')
@@ -150,14 +156,20 @@ describe('useTextModelManager', () => {
 
     await manager.testFormConnection()
 
-    expect(modelManager.addModel).toHaveBeenCalledTimes(1)
-    const tempConfig = modelManager.addModel.mock.calls[0]?.[1] as TextModelConfig
-    expect(tempConfig.providerMeta.id).toBe('openai-compatible')
-    expect(tempConfig.modelMeta.providerId).toBe('openai-compatible')
-    expect(tempConfig.connectionConfig.customHeaders).toEqual({
-      'x-auth-token': 'gateway-token',
-    })
-    expect(llmService.testConnection).toHaveBeenCalledWith(tempConfig.id)
+    expect(modelManager.addModel).not.toHaveBeenCalled()
+    expect(modelManager.deleteModel).not.toHaveBeenCalled()
+    expect(llmService.testConnection).toHaveBeenCalledWith('openai', expect.objectContaining({
+      providerId: 'openai-compatible',
+      modelId: 'custom-model',
+      skipStoredLookup: false,
+      connectionConfig: expect.objectContaining({
+        baseURL: 'https://gateway.example.com/v1',
+        apiKey: 'gateway-key',
+        customHeaders: {
+          'x-auth-token': 'gateway-token',
+        },
+      }),
+    }))
 
     await manager.saveForm()
 
@@ -261,5 +273,52 @@ describe('useTextModelManager', () => {
     expect(manager.form.value.connectionConfig.baseURL).toBe('https://gateway.example.com/v1')
     expect(manager.form.value.paramOverrides).toEqual({ temperature: 0.2 })
     expect(manager.canSaveForm.value).toBe(true)
+  })
+
+  it('sets skipStoredLookup=true when testing a brand-new draft so colliding built-in keys are bypassed', async () => {
+    const registry = new TextAdapterRegistry()
+    const modelManager = {
+      getAllModels: vi.fn().mockResolvedValue([]),
+      getModel: vi.fn().mockResolvedValue(undefined),
+      addModel: vi.fn().mockResolvedValue(undefined),
+      deleteModel: vi.fn().mockResolvedValue(undefined),
+      updateModel: vi.fn().mockResolvedValue(undefined),
+      enableModel: vi.fn().mockResolvedValue(undefined),
+      disableModel: vi.fn().mockResolvedValue(undefined),
+    }
+    const llmService = {
+      testConnection: vi.fn().mockResolvedValue(undefined),
+      fetchModelList: vi.fn().mockResolvedValue([]),
+    }
+
+    const Harness = defineComponent({
+      setup: () => ({ manager: useTextModelManager() }),
+      template: '<div />',
+    })
+    const wrapper = mount(Harness, {
+      global: {
+        provide: {
+          services: ref({ modelManager, llmService, textAdapterRegistry: registry }),
+        },
+      },
+    })
+
+    const manager = (wrapper.vm as any).manager as ReturnType<typeof useTextModelManager>
+    await manager.prepareForCreate()
+    manager.selectProvider('openai')
+    manager.form.value.name = 'Second OpenAI'
+    manager.form.value.modelId = 'custom-openai-model'
+    manager.form.value.connectionConfig.apiKey = 'sk-second'
+    await nextTick()
+
+    await manager.testFormConnection()
+
+    expect(modelManager.addModel).not.toHaveBeenCalled()
+    expect(llmService.testConnection).toHaveBeenCalledWith('openai', expect.objectContaining({
+      providerId: 'openai',
+      modelId: 'custom-openai-model',
+      skipStoredLookup: true,
+      connectionConfig: expect.objectContaining({ apiKey: 'sk-second' }),
+    }))
   })
 })

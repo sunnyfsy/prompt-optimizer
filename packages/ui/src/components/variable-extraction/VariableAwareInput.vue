@@ -72,16 +72,17 @@ import { X as UiX } from '@lucide/vue'
 import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 
 import { EditorView, highlightSpecialChars, drawSelection, dropCursor, rectangularSelection, crosshairCursor, keymap, placeholder as cmPlaceholder } from "@codemirror/view";
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState, Compartment, Prec } from "@codemirror/state";
 import { history, historyKeymap, defaultKeymap, indentWithTab } from "@codemirror/commands";
 import { foldGutter, foldKeymap, indentOnInput, bracketMatching, defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { closeBrackets, completionKeymap } from "@codemirror/autocomplete";
+import { closeBrackets, completionKeymap, completionStatus } from "@codemirror/autocomplete";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
 import { lintKeymap } from "@codemirror/lint";
 
 import { NPopover, NButton, useThemeVars } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { useToast } from "../../composables/ui/useToast";
+import { isSubmitShortcut } from "../../utils/keyboard-shortcuts";
 import { useVariableDetection } from "./useVariableDetection";
 import VariableExtractionDialog from "./VariableExtractionDialog.vue";
 import { TEXT_SELECTION_ERRORS } from "./useTextSelection";
@@ -121,6 +122,8 @@ interface Props {
     showCount?: boolean;
     /** 最大输入长度 (对齐 NInput maxLength/maxlength) */
     maxLength?: number;
+    /** Opt-in: emit `submit` on Ctrl/Cmd+Enter instead of CodeMirror's default blank-line command */
+    submitOnModEnter?: boolean;
 
     /** 已存在的全局变量名列表 */
     existingGlobalVariables?: string[];
@@ -142,6 +145,7 @@ const props = withDefaults(defineProps<Props>(), {
     autosize: () => ({ minRows: 4, maxRows: 12 }),
     clearable: false,
     showCount: false,
+    submitOnModEnter: false,
     existingGlobalVariables: () => [],
     existingTemporaryVariables: () => [],
     predefinedVariables: () => [],
@@ -165,6 +169,8 @@ interface Emits {
     ): void;
     /** 添加缺失变量事件 */
     (e: "add-missing-variable", varName: string): void;
+    /** Submit shortcut triggered (Ctrl/Cmd+Enter) */
+    (e: "submit"): void;
 }
 
 const emit = defineEmits<Emits>();
@@ -174,15 +180,15 @@ const message = useToast();
 const themeVars = useThemeVars();
 const completionColorVars = computed(() => ({
     "--variable-completion-temporary-color":
-        themeVars.value.successColor || "#18a058",
+        themeVars.value.successColor || "var(--ui-success)",
     "--variable-completion-global-color":
-        themeVars.value.infoColor || "#2080f0",
+        themeVars.value.infoColor || "var(--ui-accent)",
     "--variable-completion-predefined-color":
-        themeVars.value.warningColor || "#8a63d2",
+        themeVars.value.warningColor || "var(--ui-warning)",
     "--variable-completion-selected-bg":
-        themeVars.value.primaryColorSuppl || "rgba(32, 128, 240, 0.12)",
+        "var(--ui-accent-soft)",
     "--variable-completion-selected-color":
-        themeVars.value.primaryColor || "#2080f0",
+        "var(--ui-primary-fg)",
 }));
 
 const showClearButton = computed(
@@ -612,6 +618,38 @@ onMounted(() => {
             rectangularSelection(),
             crosshairCursor(),
             highlightSelectionMatches(),
+            Prec.highest(
+                EditorView.domEventHandlers({
+                    keydown: (event, view) => {
+                        if (!props.submitOnModEnter) {
+                            return false;
+                        }
+                        if (
+                            props.readonly ||
+                            view.composing ||
+                            completionStatus(view.state) !== null
+                        ) {
+                            return false;
+                        }
+                        if (!isSubmitShortcut(event)) {
+                            if (
+                                event.repeat &&
+                                event.key === "Enter" &&
+                                (event.ctrlKey || event.metaKey) &&
+                                !event.altKey &&
+                                !event.shiftKey
+                            ) {
+                                event.preventDefault();
+                                return true;
+                            }
+                            return false;
+                        }
+                        event.preventDefault();
+                        emit("submit");
+                        return true;
+                    },
+                }),
+            ),
             keymap.of([
                 ...defaultKeymap,
                 ...searchKeymap,
@@ -1059,40 +1097,40 @@ defineExpose({
     font-style: normal;
 }
 
-/* 自动完成面板样式 */
+/* Autocomplete popup styling */
 .codemirror-container :deep(.cm-tooltip-autocomplete) {
-    background: var(--n-color);
-    border: 1px solid var(--n-border-color);
-    border-radius: var(--n-border-radius);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-md);
+    box-shadow: var(--ui-shadow-popover);
 }
 
 .codemirror-container
     :deep(.cm-tooltip-autocomplete ul li[aria-selected="true"]) {
-    background: var(--variable-completion-selected-bg, rgba(32, 128, 240, 0.12));
+    background: var(--variable-completion-selected-bg, var(--ui-accent-soft));
 }
 
 .codemirror-container
     :deep(
         .cm-tooltip-autocomplete ul li[aria-selected="true"] .cm-completionLabel
     ) {
-    color: var(--variable-completion-selected-color, #2080f0);
+    color: var(--variable-completion-selected-color, var(--ui-primary-fg));
 }
 
 .codemirror-container :deep(.cm-completionLabel) {
-    color: var(--n-text-color-1);
+    color: var(--ui-text-1);
 }
 
 .codemirror-container :deep(.variable-completion-temporary .cm-completionLabel) {
-    color: var(--variable-completion-temporary-color, #18a058);
+    color: var(--variable-completion-temporary-color, var(--ui-success));
 }
 
 .codemirror-container :deep(.variable-completion-global .cm-completionLabel) {
-    color: var(--variable-completion-global-color, #2080f0);
+    color: var(--variable-completion-global-color, var(--ui-accent));
 }
 
 .codemirror-container :deep(.variable-completion-predefined .cm-completionLabel) {
-    color: var(--variable-completion-predefined-color, #8a63d2);
+    color: var(--variable-completion-predefined-color, var(--ui-warning));
 }
 
 .codemirror-container :deep(.cm-completionDetail) {

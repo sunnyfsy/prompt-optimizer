@@ -31,6 +31,7 @@ interface ElectronResponse<T = unknown> {
 
 // 应用相关API
 interface AppAPI {
+  onWorkspaceSaveRequest?(save: () => Promise<boolean>): () => void
   getVersion(): Promise<string>
   /** Sync UI locale to Electron main process (for localized native menus, etc.) */
   setLocale(locale: string): Promise<void>
@@ -130,9 +131,10 @@ type LlmStreamCallbacks = {
 }
 
 interface LlmAPI {
-  testConnection(provider: string): Promise<void>
+  testConnection: import('@prompt-optimizer/core').ILLMService['testConnection']
   sendMessage(messages: unknown[], provider: string): Promise<string>
   sendMessageStructured(messages: unknown[], provider: string): Promise<unknown>
+  sendVideoUnderstanding: import('@prompt-optimizer/core').ILLMService['sendVideoUnderstanding']
   sendMessageStream(messages: unknown[], provider: string, callbacks: LlmStreamCallbacks): Promise<void>
   sendMessageStreamWithTools(messages: unknown[], provider: string, tools: unknown[], callbacks: LlmStreamCallbacks): Promise<void>
   fetchModelList(provider: string, customConfig?: unknown): Promise<Array<{ value: string; label: string }>>
@@ -201,6 +203,8 @@ interface DataStorageInfo {
   mainSizeBytes: number
   backupFilePath: string
   backupSizeBytes: number
+  legacyFilePath?: string
+  legacySizeBytes?: number
   totalBytes: number
 }
 
@@ -216,7 +220,27 @@ interface DataAPI {
 }
 
 // 完整的ElectronAPI接口
+export interface ChatGPTSubscriptionStatus {
+  status: 'disconnected' | 'signedOut' | 'needsConsent' | 'connected'
+  email: string
+  connectionRef?: string
+  count: number
+  synced: boolean
+  persistent: boolean
+  welcomed: boolean
+  revocationUnconfirmed?: boolean
+}
+
 interface ElectronAPI {
+  chatgptSubscription?: {
+    status(): Promise<ChatGPTSubscriptionStatus>
+    connect(newAccount?: boolean): Promise<ChatGPTSubscriptionStatus>
+    cancel(): Promise<void>
+    refresh(): Promise<ChatGPTSubscriptionStatus>
+    disconnect(): Promise<ChatGPTSubscriptionStatus>
+    acknowledge(): Promise<ChatGPTSubscriptionStatus>
+    manageUsage(): Promise<void>
+  }
   localServices?: {
     fetchModels(input: import('@prompt-optimizer/core').LocalServiceModelRequest): Promise<import('@prompt-optimizer/core').ModelOption[]>
     discover(ports?: import('@prompt-optimizer/core').LocalDiscoveryPorts): Promise<import('@prompt-optimizer/core').LocalServiceResult[]>
@@ -226,11 +250,20 @@ interface ElectronAPI {
   updater: UpdaterAPI
   shell: ShellAPI
   llm: LlmAPI
+  video: import('@prompt-optimizer/core').VideoService & {
+    downloadResult?(url: string): Promise<void>
+    fetchReference?(url: string): Promise<{ bytes: Uint8Array; mimeType: string }>
+  }
   imageUnderstanding: ImageUnderstandingAPI
   image: ImageAPI
   imageModel: ImageModelAPI
   context: ContextAPI
   data: DataAPI
+  desktopResources?: {
+    register(): Promise<boolean>
+    onRequest(handler: (packet: { id: string; operation: string; arguments: Record<string, unknown> }) => void): () => void
+    complete(packet: { id: string; ok: boolean; result?: unknown; code?: string }): Promise<boolean>
+  }
   remoteStorage: RemoteStorageIpcApi
   on: EventAPI['on']
   off: EventAPI['off']

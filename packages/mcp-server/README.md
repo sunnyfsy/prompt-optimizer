@@ -1,168 +1,41 @@
-# 提示词优化器 MCP 服务器
+# @prompt-optimizer/mcp-server
 
-为提示词优化器项目提供的 MCP (Model Context Protocol) 服务器。提供提示词优化工具，支持通过 HTTP 协议连接，可被任何 MCP 兼容客户端使用。
+Connect Claude Desktop, Codex, Cursor, and other MCP clients directly to your existing **Prompt Optimizer** desktop or web workspace. Reuse your configured models, favorites, history, templates, and variables—optimize prompts, run same-model A/B tests, evaluate results, and save the final prompt without duplicating API keys.
 
-> **用户部署和使用指南**：请查看 [MCP 服务器用户指南](../../docs/user/mcp-server.md)
+> Example request:
+>
+> "Optimize this prompt: 'Turn my work notes into a weekly report.' Test both the original and optimized prompts on the same model using these notes: 'Fixed login timeout on Monday, shipped Wednesday, got two user reports Friday.' Show both outputs side by side and save the run to history."
 
-## 功能特性
+## Quick Setup (`stdio`)
 
-- **optimize-user-prompt**: 优化用户提示词以提升 LLM 性能
-- **optimize-system-prompt**: 优化系统提示词以提升 LLM 性能
-- **iterate-prompt**: 基于特定需求迭代改进成熟的提示词
+Requires **Node.js 24, 25, or 26** (`v2.18.0`+):
 
-## 快速开始
-
-### 开发模式（推荐）
-
-```bash
-# 安装依赖
-pnpm install
-
-# 开发模式：自动监听文件变化，自动重新编译和重启服务器
-pnpm dev
+```json
+{
+  "mcpServers": {
+    "prompt-optimizer": {
+      "command": "npx",
+      "args": ["-y", "@prompt-optimizer/mcp-server"]
+    }
+  }
+}
 ```
 
-服务器将在 `http://localhost:3000/mcp` 启动，修改代码后自动重启。
+Or launch directly from the command line:
 
-### 生产模式
-
-```bash
-# 1. 构建项目
-pnpm build
-
-# 2. 启动服务器
-pnpm start
+```sh
+npx -y @prompt-optimizer/mcp-server
 ```
 
-服务器将在 `http://localhost:3000/mcp` 启动。
+If your client separates command and arguments, set command to `npx` (or `npx.cmd` on Windows) and arguments to `-y` and `@prompt-optimizer/mcp-server`.
 
-### 根目录快捷命令
+## Data Sources
 
-如果你在项目根目录，可以使用以下快捷命令：
+- **Desktop Profile (default)**: Reuses your local desktop app's existing SQLite profile—optimization, testing, evaluation, and saving work even while the desktop app is closed. Pass `--desktop-profile=<absolute-dir>` to target specific profile directories. Keep the Windows desktop app open for image library operations or full ZIP backup import/export.
+- **Web Workspace (online or self-hosted)**: Give your assistant your Prompt Optimizer URL (e.g. `https://prompt.always200.com`, or pass `--product-url=<url>`). Open the one-time authorization link in the exact browser profile holding your data, click **Allow Connection**, and keep that tab open while reading/writing. Storage is isolated per browser profile (e.g. Chrome Work vs Chrome Personal vs Edge).
 
-```bash
-# 开发模式
-pnpm mcp:dev
+## Documentation
 
-# 构建项目
-pnpm mcp:build
-
-# 启动服务器（默认已启用 debug 日志）
-pnpm mcp:start
-
-# 如需调整日志级别
-MCP_LOG_LEVEL=info pnpm mcp:start
-
-# 运行测试
-pnpm mcp:test
-```
-
-## 开发配置
-
-### 环境变量
-
-开发时需要在项目根目录配置 `.env.local` 文件。详细的配置说明请参考 [用户指南](../../docs/user/mcp-server.md#环境变量配置)。
-
-开发环境最小配置示例：
-```bash
-# 至少配置一个 API 密钥
-VITE_OPENAI_API_KEY=your-openai-key
-MCP_DEFAULT_MODEL_PROVIDER=openai
-MCP_LOG_LEVEL=debug
-```
-
-## 日志配置
-
-MCP 服务器默认启用 `debug` 级别日志，可通过 `MCP_LOG_LEVEL` 环境变量调整：
-
-```bash
-# 默认 debug 级别（显示所有日志）
-pnpm start
-
-# 调整为 info 级别
-MCP_LOG_LEVEL=info pnpm start
-
-# 调整为 warn 级别
-MCP_LOG_LEVEL=warn pnpm start
-
-# 调整为 error 级别
-MCP_LOG_LEVEL=error pnpm start
-```
-
-### 日志级别说明
-
-- `debug` - 调试信息（默认，开发时使用）
-- `info` - 一般信息（服务启动、配置等）
-- `warn` - 警告信息（非致命问题）
-- `error` - 错误信息（需要关注的问题）
-
-
-
-## 开发
-
-```bash
-# 开发模式（自动监听文件变化，自动重启服务器）
-pnpm dev
-
-# 运行测试
-pnpm test
-
-# 类型检查
-pnpm type-check
-
-# 代码检查
-pnpm lint
-```
-
-## 测试与调试
-
-### 使用 MCP Inspector 测试
-
-MCP Inspector 是官方提供的可视化测试工具，支持通过 Web UI 测试 MCP 服务器。
-
-#### 使用 MCP Inspector 测试
-
-```bash
-# 1. 启动 MCP 服务器
-pnpm start
-
-# 2. 在另一个终端启动 Inspector
-npx @modelcontextprotocol/inspector
-```
-
-然后在 Inspector Web UI 中：
-1. 选择传输方式：`Streamable HTTP`
-2. 服务器 URL：`http://localhost:3000/mcp`
-3. 点击 "Connect" 连接服务器
-4. 测试可用的工具：`optimize-user-prompt`、`optimize-system-prompt`、`iterate-prompt`
-
-#### 其他测试方法
-
-**重要提示**：MCP 协议不是简单的 REST API，不能直接用 curl 测试。
-
-**推荐的测试方式**：
-1. **MCP Inspector**（官方工具）- 最佳选择
-2. **Claude Desktop** - 实际使用场景
-3. **自定义 MCP 客户端** - 使用 `@modelcontextprotocol/sdk`
-
-**为什么不能用 curl**：
-- MCP 使用 JSON-RPC 2.0 协议
-- 需要特殊的握手和初始化过程
-- HTTP 传输使用流式连接，不是简单的请求-响应
-
-## 📚 相关文档
-
-- [MCP 服务器用户指南](../../docs/user/mcp-server.md) - 用户部署和使用指南
-- [MCP 服务器开发经验](../../docs/archives/120-mcp-server-module/experience.md) - 开发经验和最佳实践
-- [项目主页](../../README.md) - 项目概述和快速开始
-
-## 架构设计
-
-此 MCP 服务器遵循零侵入设计原则：
-- 仅使用现有 Core 模块 API，无需修改
-- 采用内存存储实现无状态操作
-- 提供 MCP 和 Core 格式之间的参数适配
-
-## 许可证
-
-GNU Affero General Public License v3.0 (AGPL-3.0-only)
+- **English Guide**: https://docs.always200.com/en/user/mcp-server/
+- **中文集成指南**: https://docs.always200.com/user/mcp-server/
+- **Technical Reference**: https://github.com/linshenkx/prompt-optimizer/blob/develop/docs/user/desktop-mcp.md

@@ -51,6 +51,20 @@ describe('GeminiAdapter', () => {
     { role: 'user', content: 'Hello, Gemini!' }
   ];
 
+  const imageRequest = {
+    systemPrompt: 'system prompt',
+    userPrompt: 'describe this image',
+    images: [{ b64: 'ZmFrZQ==', mimeType: 'image/png' }]
+  };
+  const usageMetadata = {
+    promptTokenCount: 12,
+    candidatesTokenCount: 4,
+    thoughtsTokenCount: 3,
+    cachedContentTokenCount: 5,
+    totalTokenCount: 19
+  };
+  const expectedUsage = { inputTokens: 12, outputTokens: 7, cachedInputTokens: 5, totalTokens: 19 };
+
   beforeEach(() => {
     adapter = new GeminiAdapter();
   });
@@ -75,9 +89,9 @@ describe('GeminiAdapter', () => {
       expect(models.length).toBeGreaterThan(0);
 
       expect(models.map(model => model.id)).toEqual([
-        'gemini-3.8-flash',
-        'gemini-3.5-flash-lite',
-        'gemini-3.1-pro-preview'
+        'gemini-4-hydrogen',
+        'gemini-4-neon',
+        'gemini-4-carbon'
       ]);
       expect(models[0].providerId).toBe('gemini');
     });
@@ -100,19 +114,18 @@ describe('GeminiAdapter', () => {
 
       const paramNames = model.parameterDefinitions.map(p => p.name);
 
-      // Gemini 3.5/3.8 已弃用这些采样参数
-      expect(paramNames).not.toContain('temperature');
-      expect(paramNames).not.toContain('topP');
-      expect(paramNames).not.toContain('topK');
+      // Gemini 4 支持常规采样参数与 thinkingLevel
+      expect(paramNames).toContain('temperature');
+      expect(paramNames).toContain('topP');
       expect(paramNames).toContain('maxOutputTokens');
 
-      // Gemini 3 使用 thinkingLevel，不再使用 token budget
+      // Gemini 4 使用 thinkingLevel，不再使用 token budget
       expect(paramNames).not.toContain('thinkingBudget');
       expect(paramNames).toContain('thinkingLevel');
       expect(paramNames).toContain('includeThoughts');
 
       const thinkingLevel = model.parameterDefinitions.find(p => p.name === 'thinkingLevel');
-      expect(thinkingLevel?.allowedValues).toEqual(['low', 'medium', 'high']);
+      expect(thinkingLevel?.allowedValues).toEqual(['low', 'medium', 'high', 'xhigh']);
 
       const includeThoughts = model.parameterDefinitions.find(p => p.name === 'includeThoughts');
       expect(includeThoughts).toBeDefined();
@@ -147,7 +160,7 @@ describe('GeminiAdapter', () => {
 
       await adapter.sendMessage(mockMessages, {
         ...mockConfig,
-        modelMeta: adapter.getModels()[0],
+        modelMeta: adapter.buildDefaultModel('gemini-3.6-flash'),
         paramOverrides: {
           temperature: 0.2,
           topP: 0.8,
@@ -166,6 +179,30 @@ describe('GeminiAdapter', () => {
       expect(requestConfig.candidateCount).toBeUndefined();
       expect(requestConfig.maxOutputTokens).toBe(2048);
       expect(requestConfig.thinkingConfig).toEqual({ thinkingLevel: 'high' });
+    });
+
+    it('sends thinkingLevel and temperature for Gemini 4 requests', async () => {
+      const generateContent = vi.fn().mockResolvedValue({
+        text: 'ok',
+        candidates: [{ content: { parts: [{ text: 'ok' }] } }]
+      });
+      (adapter as any).createClient = () => ({ models: { generateContent } });
+
+      await adapter.sendMessage(mockMessages, {
+        ...mockConfig,
+        modelMeta: adapter.getModels()[0],
+        paramOverrides: {
+          temperature: 0.7,
+          thinkingBudget: 2000,
+          thinkingLevel: 'xhigh',
+          maxOutputTokens: 2048
+        }
+      });
+
+      const requestConfig = generateContent.mock.calls[0][0].config;
+      expect(requestConfig.temperature).toBe(0.7);
+      expect(requestConfig.maxOutputTokens).toBe(2048);
+      expect(requestConfig.thinkingConfig).toEqual({ thinkingLevel: 'xhigh' });
     });
 
     it('should throw error when API key is missing', async () => {
@@ -194,6 +231,46 @@ describe('GeminiAdapter', () => {
     });
   });
 
+  describe('token usage', () => {
+    it('reads usage metadata from non-streaming text and image responses', async () => {
+      const generateContent = vi.fn().mockResolvedValue({ text: 'Answer', usageMetadata });
+      (adapter as any).createClient = () => ({ models: { generateContent } });
+
+      const textResponse = await adapter.sendMessage(mockMessages, mockConfig);
+      const imageResponse = await adapter.sendImageUnderstanding(imageRequest, mockConfig);
+
+      expect(textResponse.metadata?.usage).toEqual(expectedUsage);
+      expect(imageResponse.metadata?.usage).toEqual(expectedUsage);
+    });
+
+    it.each(['text', 'tools'] as const)('keeps the latest valid usage for the %s stream', async mode => {
+      const generateContentStream = vi.fn().mockResolvedValue({
+        async *[Symbol.asyncIterator]() {
+          yield { text: 'Answer', usageMetadata: { promptTokenCount: 1 } };
+          yield { usageMetadata };
+          yield { usageMetadata: { promptTokenCount: -1 } };
+        }
+      });
+      (adapter as any).createClient = () => ({ models: { generateContentStream } });
+      const callbacks = { onToken: vi.fn(), onComplete: vi.fn(), onError: vi.fn() };
+
+      if (mode === 'tools') {
+        await adapter['doSendMessageStreamWithTools'](mockMessages, mockConfig, [
+          { type: 'function', function: { name: 'lookup', parameters: { type: 'object' } } }
+        ], callbacks);
+      } else {
+        await adapter.sendMessageStream(mockMessages, mockConfig, callbacks);
+      }
+
+      expect(callbacks.onToken).toHaveBeenCalledWith('Answer');
+      expect(callbacks.onComplete).toHaveBeenCalledWith(expect.objectContaining({
+        content: 'Answer',
+        metadata: { model: mockConfig.modelMeta.id, usage: expectedUsage }
+      }));
+      expect(callbacks.onError).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sendImageUnderstandingStream', () => {
     it('streams multimodal responses with inline image data', async () => {
       const generateContentStream = vi.fn().mockResolvedValue({
@@ -212,6 +289,7 @@ describe('GeminiAdapter', () => {
               },
             }],
           }
+          yield { usageMetadata }
         },
       })
 
@@ -228,20 +306,7 @@ describe('GeminiAdapter', () => {
         onError: vi.fn(),
       }
 
-      await (adapter as any).sendImageUnderstandingStream(
-        {
-          systemPrompt: 'system prompt',
-          userPrompt: 'describe this image',
-          images: [
-            {
-              b64: 'ZmFrZQ==',
-              mimeType: 'image/png',
-            },
-          ],
-        },
-        mockConfig,
-        callbacks,
-      )
+      await adapter.sendImageUnderstandingStream(imageRequest, mockConfig, callbacks)
 
       expect(generateContentStream).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -264,7 +329,11 @@ describe('GeminiAdapter', () => {
       )
       expect(callbacks.onToken).toHaveBeenCalledWith('视觉')
       expect(callbacks.onToken).toHaveBeenCalledWith('结果')
-      expect(callbacks.onComplete).toHaveBeenCalled()
+      expect(callbacks.onComplete).toHaveBeenCalledWith({
+        content: '视觉结果',
+        reasoning: undefined,
+        metadata: { model: mockConfig.modelMeta.id, usage: expectedUsage }
+      })
     })
   })
 });

@@ -3,9 +3,9 @@
     :show="show"
     preset="card"
     :title="dialogTitle"
-    :style="{ width: 'min(92vw, 1040px)' }"
+    class="save-favorite-dialog"
     :mask-closable="true"
-    content-style="padding: 0;"
+    content-class="save-favorite-dialog__content"
     @update:show="handleClose"
   >
     <FavoritePanelShell surface="dialog" mode="save-target">
@@ -89,14 +89,14 @@ interface Props {
   mode?: 'create' | 'save' | 'edit'
   content?: string
   originalContent?: string
-  currentFunctionMode?: 'basic' | 'context' | 'pro' | 'image' | 'arena'
+  currentFunctionMode?: 'basic' | 'context' | 'pro' | 'image' | 'video' | 'arena'
   currentOptimizationMode?: 'system' | 'user'
   prefill?: {
     title?: string
     description?: string
     category?: string
     tags?: string[]
-    functionMode?: 'basic' | 'context' | 'image'
+    functionMode?: 'basic' | 'context' | 'image' | 'video'
     optimizationMode?: 'system' | 'user'
     imageSubMode?: 'text2image' | 'image2image' | 'multiimage'
     metadata?: Record<string, unknown>
@@ -189,3 +189,13 @@ const handleSaved = (favoriteId: string) => {
   emit('update:show', false)
 }
 </script>
+
+<style scoped>
+:global(.n-modal.save-favorite-dialog) {
+  width: min(92vw, 1040px);
+}
+
+:global(.save-favorite-dialog > .save-favorite-dialog__content) {
+  padding: 0;
+}
+</style>

@@ -39,6 +39,11 @@ test('desktop app menu keeps the macOS app menu while using explicit zoom items'
   );
 });
 
+test('desktop app menu does not include a Help menu', () => {
+  const template = buildAppMenuTemplate({ isMac: false });
+  assert.equal(template.some((item) => item.role === 'help'), false);
+});
+
 test('desktop page zoom menu items expose the expected accelerators and actions', () => {
   const actions = [];
   const mockWebContents = { id: 'focused-web-contents' };
