@@ -370,7 +370,7 @@ export class FileStorageProvider implements IStorageProvider {
   
   async getItem(key: string): Promise<string | null> {
     await this.ensureInitialized();
-    return this.data.get(key) || null;
+    return this.data.get(key) ?? null;
   }
   
   async getEntriesByPrefix(prefix: string): Promise<Array<[string, string]>> {

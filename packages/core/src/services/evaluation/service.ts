@@ -5,8 +5,7 @@
  */
 
 import type { ILLMService, Message, StreamHandlers } from '../llm/types';
-import type { IModelManager } from '../model/types';
-import type { TextModelConfig } from '../model/types';
+import type { IModelManager, TextModelConfig } from '../model/types';
 import type { ITemplateManager, Template } from '../template/types';
 import { TemplateProcessor, type TemplateContext } from '../template/processor';
 import type { IImageStorageService } from '../image/types';
@@ -55,7 +54,8 @@ import {
   EvaluationExecutionError,
   EvaluationParseError,
 } from './errors';
-import { jsonrepair } from 'jsonrepair';
+import { extractCodeFences } from '../../utils/json-response';
+import { parseStructuredJson } from '../../utils/structured-llm';
 
 type ComparePromptLanguage = 'zh' | 'en';
 
@@ -484,7 +484,7 @@ export class EvaluationService implements IEvaluationService {
         }
         break;
 
-      case 'compare':
+      case 'compare': {
         if (!request.target?.workspacePrompt?.trim()) {
           throw new EvaluationValidationError('Workspace prompt must not be empty.');
         }
@@ -530,6 +530,7 @@ export class EvaluationService implements IEvaluationService {
           }
         }
         break;
+      }
 
       case 'prompt-only':
         if (!request.target?.workspacePrompt?.trim()) {
@@ -2661,86 +2662,86 @@ export class EvaluationService implements IEvaluationService {
       overfitWarnings: [],
     };
 
-    for (const candidate of this.extractJsonCandidates(content)) {
-      try {
-        const parsed = JSON.parse(jsonrepair(candidate));
-        const payload = this.findStructuredCompareJudgePayload(parsed);
-        if (!payload) {
-          continue;
-        }
+    try {
+      return parseStructuredJson<StructuredCompareJudgeResult>(content, {
+        extractCandidates: (raw) => this.extractJsonCandidates(raw),
+        validate: (parsed) => {
+          const payload = this.findStructuredCompareJudgePayload(parsed);
+          if (!payload) {
+            throw new Error('Structured compare judge payload not found');
+          }
 
-        const payloadVerdict =
-          typeof payload.verdict === 'string' ? payload.verdict.trim() : undefined;
-        const payloadPairSignal =
-          typeof payload.pairSignal === 'string' ? payload.pairSignal.trim() : undefined;
-        const pairSignal =
-          payloadPairSignal && planItem.allowedSignals.includes(payloadPairSignal)
-            ? payloadPairSignal
-            : payloadVerdict && planItem.allowedSignals.includes(payloadVerdict)
-              ? payloadVerdict
-              : fallback.pairSignal;
-        const verdict = this.normalizeStructuredCompareJudgeVerdict(
-          payloadVerdict,
-          pairSignal,
-          planItem
-        );
-        const winner = this.normalizeStructuredCompareJudgeWinner(
-          typeof payload.winner === 'string' ? payload.winner.trim() : undefined,
-          verdict,
-          pairSignal,
-          planItem
-        );
-        const confidence =
-          payload.confidence === 'low' ||
-          payload.confidence === 'medium' ||
-          payload.confidence === 'high'
-            ? payload.confidence
-            : fallback.confidence;
+          const payloadVerdict =
+            typeof payload.verdict === 'string' ? payload.verdict.trim() : undefined;
+          const payloadPairSignal =
+            typeof payload.pairSignal === 'string' ? payload.pairSignal.trim() : undefined;
+          const pairSignal =
+            payloadPairSignal && planItem.allowedSignals.includes(payloadPairSignal)
+              ? payloadPairSignal
+              : payloadVerdict && planItem.allowedSignals.includes(payloadVerdict)
+                ? payloadVerdict
+                : fallback.pairSignal;
+          const verdict = this.normalizeStructuredCompareJudgeVerdict(
+            payloadVerdict,
+            pairSignal,
+            planItem
+          );
+          const winner = this.normalizeStructuredCompareJudgeWinner(
+            typeof payload.winner === 'string' ? payload.winner.trim() : undefined,
+            verdict,
+            pairSignal,
+            planItem
+          );
+          const confidence =
+            payload.confidence === 'low' ||
+            payload.confidence === 'medium' ||
+            payload.confidence === 'high'
+              ? payload.confidence
+              : fallback.confidence;
 
-        return {
-          // Pair identity is determined by the judge plan, not by model echo fields.
-          pairKey: planItem.key,
-          pairType: planItem.pairType,
-          pairLabel: planItem.label,
-          leftSnapshotId: planItem.left.id,
-          leftSnapshotLabel: planItem.left.label,
-          leftRole: planItem.left.role || undefined,
-          rightSnapshotId: planItem.right.id,
-          rightSnapshotLabel: planItem.right.label,
-          rightRole: planItem.right.role || undefined,
-          verdict,
-          winner,
-          confidence,
-          pairSignal,
-          analysis:
-            typeof payload.analysis === 'string' && payload.analysis.trim()
-              ? payload.analysis.trim()
-              : fallback.analysis,
-          evidence: Array.isArray(payload.evidence)
-            ? payload.evidence
-                .map((item: unknown) => String(item || '').trim())
-                .filter(Boolean)
-                .slice(0, 4)
-            : [],
-          learnableSignals: Array.isArray(payload.learnableSignals)
-            ? payload.learnableSignals
-                .map((item: unknown) => String(item || '').trim())
-                .filter(Boolean)
-                .slice(0, 4)
-            : [],
-          overfitWarnings: Array.isArray(payload.overfitWarnings)
-            ? payload.overfitWarnings
-                .map((item: unknown) => String(item || '').trim())
-                .filter(Boolean)
-                .slice(0, 4)
-            : [],
-        };
-      } catch {
-        continue;
-      }
+          return {
+            // Pair identity is determined by the judge plan, not by model echo fields.
+            pairKey: planItem.key,
+            pairType: planItem.pairType,
+            pairLabel: planItem.label,
+            leftSnapshotId: planItem.left.id,
+            leftSnapshotLabel: planItem.left.label,
+            leftRole: planItem.left.role || undefined,
+            rightSnapshotId: planItem.right.id,
+            rightSnapshotLabel: planItem.right.label,
+            rightRole: planItem.right.role || undefined,
+            verdict,
+            winner,
+            confidence,
+            pairSignal,
+            analysis:
+              typeof payload.analysis === 'string' && payload.analysis.trim()
+                ? payload.analysis.trim()
+                : fallback.analysis,
+            evidence: Array.isArray(payload.evidence)
+              ? payload.evidence
+                  .map((item: unknown) => String(item || '').trim())
+                  .filter(Boolean)
+                  .slice(0, 4)
+              : [],
+            learnableSignals: Array.isArray(payload.learnableSignals)
+              ? payload.learnableSignals
+                  .map((item: unknown) => String(item || '').trim())
+                  .filter(Boolean)
+                  .slice(0, 4)
+              : [],
+            overfitWarnings: Array.isArray(payload.overfitWarnings)
+              ? payload.overfitWarnings
+                  .map((item: unknown) => String(item || '').trim())
+                  .filter(Boolean)
+                  .slice(0, 4)
+              : [],
+          };
+        },
+      });
+    } catch {
+      return fallback;
     }
-
-    return fallback;
   }
 
   private normalizeStructuredCompareJudgeVerdict(
@@ -2949,22 +2950,25 @@ export class EvaluationService implements IEvaluationService {
       return null;
     };
 
-    const jsonCandidates = this.extractJsonCandidates(content);
-    for (const candidate of jsonCandidates) {
-      try {
-        const repairedJson = jsonrepair(candidate);
-        const parsed = JSON.parse(repairedJson);
-        const payload = findEvaluationPayload(parsed);
-        if (!payload) continue;
-
-        const normalized = this.normalizeEvaluationResponse(payload as any, type, metadata);
-        return normalized;
-      } catch (e) {
-        console.warn(
-          '[EvaluationService] Failed to parse evaluation JSON candidate:',
-          e instanceof Error ? e.message : String(e)
-        );
-      }
+    try {
+      return parseStructuredJson<EvaluationResponse>(content, {
+        extractCandidates: (raw) => this.extractJsonCandidates(raw),
+        validate: (parsed) => {
+          const payload = findEvaluationPayload(parsed);
+          if (!payload) {
+            throw new Error('Evaluation payload not found');
+          }
+          return this.normalizeEvaluationResponse(payload as any, type, metadata);
+        },
+        onRepairWarn: (e) => {
+          console.warn(
+            '[EvaluationService] Failed to parse evaluation JSON candidate:',
+            e instanceof Error ? e.message : String(e)
+          );
+        },
+      });
+    } catch {
+      // 所有 JSON 候选均解析失败，继续降级文本解析
     }
 
     // 降级解析
@@ -2990,10 +2994,9 @@ export class EvaluationService implements IEvaluationService {
   private extractJsonCandidates(content: string): string[] {
     const candidates: string[] = [];
 
-    // 1) 优先提取所有 fenced code block（不限语言），只挑看起来像 JSON 的块。
-    const fencedRegex = /```[a-zA-Z0-9_-]*\s*([\s\S]*?)\s*```/g;
-    for (const match of content.matchAll(fencedRegex)) {
-      const block = (match[1] ?? '').trim();
+    // 1) 优先提取所有 fenced code block（不限语言，跳过 JSON 字符串内反引号），只挑看起来像 JSON 的块。
+    for (const fence of extractCodeFences(content)) {
+      const block = fence.content.trim();
       if (!block) continue;
       const head = block.slice(0, 200);
       if (block.startsWith('{') || block.startsWith('[') || /["']score["']\s*:/.test(head)) {

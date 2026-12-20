@@ -244,7 +244,7 @@ export class ImageModelManager implements IImageModelManager {
         const updated: ImageModelConfig = {
           ...data[id],
           ...updates,
-          id: data[id].id // 保护id不被更新
+          id: data[id].id || id // 保护id不被更新，同时兼容缺id旧记录
         }
 
         // 确保更新后的配置是自包含的
@@ -388,28 +388,39 @@ export class ImageModelManager implements IImageModelManager {
         )
       }
     }
-    const failed: Error[] = []
+    if (configs.length === 0) return
 
-    for (const completeConfig of configs) {
-      try {
-        // 检查是否已存在
-        const existing = await this.getConfig(completeConfig.id)
-        if (existing) {
-          // 更新现有配置
-          await this.updateConfig(completeConfig.id, completeConfig, true)
-        } else {
-          // 添加新配置
-          await this.addConfig(completeConfig, true)
+    // All image model configs live under one storage key, so apply the full import in one atomic update.
+    try {
+      await this.storage.updateData<Record<string, ImageModelConfig>>(
+        this.storageKey,
+        (current) => {
+          const nextConfigs: Record<string, ImageModelConfig> = { ...(current || {}) }
+
+          for (const completeConfig of configs) {
+            const existing = nextConfigs[completeConfig.id]
+            const merged = existing
+              ? this.ensureSelfContained({
+                  ...existing,
+                  ...completeConfig,
+                  id: existing.id || completeConfig.id,
+                })
+              : completeConfig
+            this.validateConfig(merged)
+            nextConfigs[completeConfig.id] = {
+              ...merged,
+              customParamOverrides: undefined,
+            }
+          }
+
+          return nextConfigs
         }
-      } catch (error) {
-        failed.push(error as Error)
-      }
-    }
-
-    if (failed.length > 0) {
+      )
+    } catch (error) {
       throw new ImportExportError(
-        `Failed to import ${failed.length} image model configurations`,
-        await this.getDataType(), failed[0],
+        `Failed to import ${configs.length} image model configurations`,
+        await this.getDataType(),
+        error as Error,
       )
     }
   }
