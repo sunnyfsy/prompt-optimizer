@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { darkTheme, lightTheme, type GlobalThemeOverrides, type GlobalTheme } from 'naive-ui'
 import { pinia } from '../plugins/pinia'
 import { useGlobalSettings } from '../stores/settings/useGlobalSettings'
+import { syncDesktopWindowTheme } from '../utils/desktop-window-chrome'
 
 export const currentThemeId = ref<string>('light')
 
@@ -1269,15 +1270,25 @@ const applyThemeId = (selectedThemeId: string): boolean => {
   }
   currentThemeId.value = applied
 
+  const isDark = naiveThemeConfigs[applied]?.naiveTheme === darkTheme
   try {
     if (typeof document !== 'undefined' && document.documentElement) {
-      const isDark = naiveThemeConfigs[applied]?.naiveTheme === darkTheme
       document.documentElement.classList.toggle('dark', Boolean(isDark))
       document.documentElement.dataset.uiTheme = applied
     }
   } catch (error) {
     console.warn('[Theme] Failed to sync DOM theme attributes:', error)
   }
+
+  const common = naiveThemeConfigs[applied]?.themeOverrides?.common
+  syncDesktopWindowTheme({
+    selectedThemeId,
+    themeId: applied,
+    isDark: Boolean(isDark),
+    backgroundColor: common?.bodyColor,
+    surfaceColor: common?.cardColor,
+    symbolColor: common?.textColor2,
+  })
   return true
 }
 
