@@ -138,6 +138,19 @@ svg.app-icon {
   box-shadow: var(--ui-shadow-control) !important;
 }
 
+.app-core-nav--inactive .n-radio-group.n-radio-group--button-group .n-radio-button.n-radio-button--checked {
+  background-color: transparent !important;
+  color: var(--ui-text-2) !important;
+  font-weight: 500;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.app-core-nav--inactive .n-radio-group.n-radio-group--button-group .n-radio-button.n-radio-button--checked:hover {
+  background-color: var(--ui-surface-hover) !important;
+  color: var(--ui-text-1) !important;
+}
+
 .n-radio-group.n-radio-group--button-group .n-radio-button.n-radio-button--disabled {
   color: var(--ui-text-disabled);
   opacity: 0.55;
@@ -269,4 +282,12 @@ svg.app-icon {
 :where(.n-input:not(.n-input--textarea) .n-input__input > .n-input__placeholder) {
   display: flex;
   align-items: center;
+}
+
+/* Keep bottom-right Naive UI textarea word-count badge clear of placeholder and last-line text. */
+@supports selector(:has(*)) {
+  :where(.n-input.n-input--textarea:has(.n-input__word-count) .n-input__textarea-el),
+  :where(.n-input.n-input--textarea:has(.n-input__word-count) .n-input__placeholder) {
+    padding-bottom: 22px;
+  }
 }
